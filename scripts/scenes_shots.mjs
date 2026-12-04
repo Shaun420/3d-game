@@ -3,10 +3,10 @@ import { mkdirSync } from 'fs';
 mkdirSync('scripts/shots', { recursive: true });
 
 const SHOTS = [
-  { name: 'scene_sanctuary_noon', tod: 12.0, pos: [-22, 11, 6], yaw: Math.PI, pitch: -0.16, desc: 'PBR Calibration Sanctuary — noon' },
-  { name: 'scene_lake_evening', tod: 18.5, pos: [-4, 12, 40], yaw: Math.atan2(22, -25), pitch: -0.22, desc: 'Mirror Lake — evening' },
-  { name: 'scene_ruins_night', tod: 22.0, pos: [48, 8, -36], yaw: Math.PI / 4, pitch: -0.2, desc: 'Ancient Sun-Dial Ruins — night' },
-  { name: 'scene_crystal_dawn', tod: 6.0, pos: [-48, 8, 42], yaw: -Math.PI / 4, pitch: -0.18, desc: 'Prismatic Crystal Basin — dawn' },
+  { name: 'scene_sanctuary_noon', tod: 12.0, pos: [-22, 16, -6], yaw: Math.PI / 2, pitch: -0.55, desc: 'PBR Calibration Sanctuary — noon' },
+  { name: 'scene_lake_evening', tod: 18.5, pos: [26, 22, 15], yaw: -Math.PI / 4, pitch: -0.45, desc: 'Mirror Lake — evening' },
+  { name: 'scene_ruins_night', tod: 22.0, pos: [60, 16, -30], yaw: -Math.PI / 4, pitch: -0.45, desc: 'Ancient Sun-Dial Ruins — night' },
+  { name: 'scene_crystal_dawn', tod: 6.0, pos: [-36, 18, 50], yaw: Math.PI / 3, pitch: -0.45, desc: 'Prismatic Crystal Basin — dawn' },
 ];
 
 const browser = await chromium.launch({
