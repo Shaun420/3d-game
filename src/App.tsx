@@ -177,7 +177,7 @@ export function App() {
   // updates. Called every frame while timeOfDay changes (slider drag,
   // orbit cycle). Zero resource rebuilds — just Vector3/Color copies.
   // ------------------------------------------------------------------
-  const updateSkyAndSunForTimeOfDay = useCallback((tod: number) => {
+  const updateSkyAndSunForTimeOfDay = useCallback((tod: number, elapsedSec: number) => {
     const {
       ambientLight, skyUniforms, waterUniforms, csm, sunLight, scene,
     } = engineRefs.current;
@@ -227,6 +227,13 @@ export function App() {
       waterUniforms.uSunDirection.value.copy(sunVec).normalize();
       waterUniforms.uSunColor.value.copy(currentSunColor);
       waterUniforms.uSkyHorizonColor.value.copy(skyUniforms.uHorizonColor.value);
+    }
+
+    // CPU-optimal light scattering: sun-aligned crepuscular shafts whose
+    // intensity tracks the sun elevation (strong at dawn/dusk, off at noon/night).
+    const worldHandles = engineRefs.current.worldHandles;
+    if (worldHandles) {
+      worldHandles.updateGodRays(sunVec, sunElev, elapsedSec);
     }
   }, []);
 
@@ -378,13 +385,13 @@ export function App() {
           if (timeOfDayDebounceRef.current) {
             clearTimeout(timeOfDayDebounceRef.current);
           }
-          updateSkyAndSunForTimeOfDay(updated.timeOfDay);
+          updateSkyAndSunForTimeOfDay(updated.timeOfDay, performance.now() * 0.001);
           timeOfDayDebounceRef.current = setTimeout(() => {
             syncGraphicsSettingsToEngine(settingsRef.current);
             timeOfDayDebounceRef.current = null;
           }, 200);
         } else {
-          updateSkyAndSunForTimeOfDay(updated.timeOfDay);
+          updateSkyAndSunForTimeOfDay(updated.timeOfDay, performance.now() * 0.001);
           syncGraphicsSettingsToEngine(updated);
         }
 
@@ -398,7 +405,7 @@ export function App() {
     (presetName: QualityPresetName) => {
       const presetValues = QUALITY_PRESETS[presetName];
       const next = { ...settingsRef.current, ...presetValues, preset: presetName };
-      updateSkyAndSunForTimeOfDay(next.timeOfDay);
+      updateSkyAndSunForTimeOfDay(next.timeOfDay, performance.now() * 0.001);
       handleUpdateSettings({ ...presetValues, preset: presetName });
       showToast(`Applied [${presetName}] Graphics Fidelity Preset`);
     },
@@ -825,7 +832,7 @@ export function App() {
         const prevHour = settingsRef.current.timeOfDay;
         const nextHour = (prevHour + dt * 0.45) % 24;
         settingsRef.current.timeOfDay = nextHour;
-        updateSkyAndSunForTimeOfDay(nextHour);
+        updateSkyAndSunForTimeOfDay(nextHour, elapsedSec);
         if (
           lastSyncedHour === null ||
           Math.abs(((nextHour - lastSyncedHour + 24) % 24)) > 0.15

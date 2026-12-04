@@ -87,6 +87,8 @@ export interface AnimatedWorldHandles {
   activeInstanceCount: number;
   rebuildFoliage: (densityMultiplier: number) => number;
   spawnOnlineAssetAtSanctuary: (url: string, label: string) => Promise<boolean>;
+  /** Update sun-aligned crepuscular light shafts each frame. */
+  updateGodRays: (sunDir: THREE.Vector3, sunElev: number, elapsedSec: number) => void;
 }
 
 /**
@@ -427,26 +429,84 @@ export function populateOpenWorld(
   );
 
   // Additive crepuscular light-shaft cones (geometric, not raymarched)
-  const godRaysGroup = new THREE.Group();
-  godRaysGroup.position.set(ruinX, ruinY + 7.5, ruinZ);
-  scene.add(godRaysGroup);
+// CPU-optimal volumetric light scattering: static cones re-oriented each frame
+// to stream from the sun direction, with opacity modulated by sun elevation.
+// Strong at dawn/dusk (low sun), weak at noon, off at night.
+const godRaysGroup = new THREE.Group();
+godRaysGroup.position.set(ruinX, ruinY + 7.5, ruinZ);
+scene.add(godRaysGroup);
 
-  const rayMat = new THREE.MeshBasicMaterial({
-    color: 0xffe8b0,
-    transparent: true,
-    opacity: 0.028, // additive cones stack fast; 0.09 blew the frame out
-    side: THREE.DoubleSide,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-  });
+const rayMat = new THREE.MeshBasicMaterial({
+  color: 0xffe8b0,
+  transparent: true,
+  opacity: 0.0,
+  side: THREE.DoubleSide,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+});
 
-  for (let i = 0; i < 4; i++) {
-    const rayCone = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 2.6, 16, 16, 1, true), rayMat);
-    rayCone.position.set((i - 1.5) * 4.2, -3.0, (i % 2) * 2.6 - 1.3);
-    rayCone.rotation.z = -0.36;
-    rayCone.rotation.x = 0.16;
-    godRaysGroup.add(rayCone);
+// Ray cones: wider at top, narrow at base, open end faces the sun.
+// CylinderGeometry(radiusTop, radiusBottom, height) with open-ended=true
+// so the wide end points toward the sun and the narrow end occludes near ruins.
+const rayCones: THREE.Mesh[] = [];
+for (let i = 0; i < 6; i++) {
+  const rayCone = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.3, 4.0, 22, 14, 1, true),
+    rayMat
+  );
+  rayCone.position.set(
+    (i - 2.5) * 3.4,
+    -1.0,
+    (i % 2) * 3.0 - 1.5
+  );
+  rayCone.rotation.z = -0.4 + (i % 3) * 0.15;
+  rayCone.rotation.x = 0.2 + (i % 2) * 0.1;
+  godRaysGroup.add(rayCone);
+  rayCones.push(rayCone);
+}
+
+/**
+ * Update god-ray light scattering each frame.
+ * Called from the render loop alongside updateSkyAndSunForTimeOfDay.
+ * - Rotates the shaft group to align with sun direction (shafts stream from sun)
+ * - Modulates opacity by sun elevation: strong at low angles (dawn/dusk),
+ *   weak at noon, off at night
+ * - Slow subtle sway for organic feel without per-vertex cost
+ */
+function updateGodRays(
+  sunDir: THREE.Vector3,
+  sunElev: number,
+  elapsedSec: number
+): void {
+  // Night cutoff: sun below horizon -> no shafts
+  const night = sunElev < -10.0;
+  const day = sunElev > 10.0;
+
+  // Intensity: bell curve around dawn/dusk (|elev| ~ 5-15 deg), zero at noon/night
+  const elev = Math.abs(sunElev);
+  let intensity = 0.0;
+  if (!night && !day) {
+    // Peak around +/-10 deg elevation, falloff toward zenith and horizon
+    intensity = Math.max(0.0, 1.0 - Math.abs(elev - 10.0) / 25.0);
   }
+  // Slight pulse over time
+  const pulse = 0.75 + 0.25 * Math.sin(elapsedSec * 1.1);
+
+  rayMat.opacity = intensity * pulse * 0.035;
+
+  // Align shaft group so cones point from sun direction through the scene.
+  // sunDir points from scene toward sun; shafts should extend away from sun.
+  const shaftDir = sunDir.clone().negate();
+  // Point local +Y of the group toward shaftDir
+  godRaysGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), shaftDir);
+
+  // Subtle per-cone sway for organic volumetric feel
+  const sway = Math.sin(elapsedSec * 0.7) * 0.08;
+  rayCones.forEach((cone, i) => {
+    cone.rotation.z = -0.4 + (i % 3) * 0.15 + sway * (i % 2 ? 1 : -1);
+    cone.rotation.x = 0.2 + (i % 2) * 0.1 + sway * 0.5;
+  });
+}
 
   // ============================================================================
   // 3. MIRROR LAKE PAVILION & SOARING EXAMPLE WILDLIFE (18, 15)
@@ -854,5 +914,6 @@ export function populateOpenWorld(
     activeInstanceCount,
     rebuildFoliage,
     spawnOnlineAssetAtSanctuary,
+    updateGodRays,
   };
 }

@@ -35,6 +35,22 @@ More diagnostic screenshots live in [`scripts/shots/`](scripts/shots/).
 
 ---
 
+## Light Scattering Showcase
+
+God rays at the Ancient Sun-Dial Ruins across the day — shafts stream from the live sun direction and intensify at low elevation (dawn/dusk), fading at noon and night:
+
+| Dawn — strong shafts | Noon — weak shafts |
+|---|---|
+| <img src="scripts/shots/ls_ruins_dawn.png" alt="Ruins dawn" width="400"/> | <img src="scripts/shots/ls_ruins_noon.png" alt="Ruins noon" width="400"/> |
+
+| Dusk — strong orange shafts | Night — no shafts |
+|---|---|
+| <img src="scripts/shots/ls_ruins_dusk.png" alt="Ruins dusk" width="400"/> | <img src="scripts/shots/ls_ruins_night.png" alt="Ruins night" width="400"/> |
+
+CPU-optimal: static cone meshes re-oriented per-frame toward the sun, opacity modulated by sun elevation. No ray marching, no per-pixel scattering.
+
+---
+
 ## Table of contents
 
 - [Feature list](#feature-list)
@@ -59,7 +75,7 @@ More diagnostic screenshots live in [`scripts/shots/`](scripts/shots/).
 - **Custom GLSL water** — multi-component Gerstner wave displacement with analytic normals, Fresnel sky reflection, sun glitter path, crest foam.
 - **Procedural PBR textures** — 512² albedo + Sobel tangent-space normal + roughness sets synthesised at load.
 - **GPU-instanced vegetation** — ~650 pines, ~420 boulders and ~4200 grass blades in five `InstancedMesh` draws with per-instance colour.
-- **Crepuscular light shafts** — additive cone geometry at the sun-dial ruins (geometric, not raymarched).
+- **Crepuscular light shafts** — sun-aligned additive cone geometry at the sun-dial ruins (geometric, not raymarched). Shafts rotate to stream from the live sun direction and intensify at dawn/dusk (low sun elevation), fading to nothing at noon and night. ~6 cones, CPU-cheap per-frame re-orientation only — no ray marching.
 - **Streamed online glTF 2.0 assets** — Khronos Damaged Helmet and three.js example models streamed at runtime onto the PBR pedestal; any public `.gltf`/`.glb` URL can be pasted in and mounted.
 
 ### RAGE / console-era lighting (timecyc)
