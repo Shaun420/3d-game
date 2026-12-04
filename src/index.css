@@ -1,0 +1,133 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+   AETHERIA UI DESIGN TOKENS — single source of truth.
+   Every UI colour, font and text size must come from here.
+   Full rules: docs/UI_GUIDELINES.md
+   ========================================================================== */
+@theme {
+  /* -- Surfaces & text ---------------------------------------------------- */
+  --color-void: #0a0c10;    /* page background                          */
+  --color-abyss: #06080c;   /* deepest wells (code blocks, sparklines)  */
+  --color-steel: #12161f;   /* raised surface / panel header strips     */
+  --color-ink: #f3f4f6;     /* primary text                             */
+  --color-dim: #d1d5db;     /* secondary text                           */
+  --color-mute: #9ca3af;    /* labels, secondary readouts               */
+  --color-faint: #6b7280;   /* tertiary text, disabled                  */
+
+  /* -- Accent system (semantic roles) ------------------------------------- */
+  --color-accent: #00f0ff;  /* cyan — interactive / primary action      */
+  --color-lime: #10b981;    /* success, "go", healthy telemetry         */
+  --color-amber: #f59e0b;   /* energy, warnings, solar                  */
+  --color-plasma: #c084fc;  /* GPU / profiling / memory                 */
+  --color-alert: #ef4444;   /* danger, offline, abort                   */
+
+  /* -- HUD type scale (rem → scales with the fluid root font-size) -------- */
+  --text-hud-3xs: 0.5625rem; /*  9px @16px root — micro labels          */
+  --text-hud-3xs--line-height: 1.4;
+  --text-hud-2xs: 0.625rem;  /* 10px — readouts, badges                 */
+  --text-hud-2xs--line-height: 1.4;
+  --text-hud-xs: 0.6875rem;  /* 11px — body of instrument panels        */
+  --text-hud-xs--line-height: 1.45;
+  --text-hud-sm: 0.75rem;    /* 12px — panel titles, buttons            */
+  --text-hud-sm--line-height: 1.45;
+  --text-hud-md: 0.875rem;   /* 14px — emphasised readouts              */
+  --text-hud-md--line-height: 1.4;
+  --text-hud-lg: 1.125rem;   /* 18px                                    */
+  --text-hud-lg--line-height: 1.3;
+  --text-hud-xl: 1.5rem;     /* 24px — headline numbers                 */
+  --text-hud-xl--line-height: 1.2;
+  --text-hud-2xl: 2rem;      /* 32px — hero number (FPS)                */
+  --text-hud-2xl--line-height: 1.1;
+
+  /* -- Fonts --------------------------------------------------------------- */
+  --font-sans: 'Space Grotesk', 'Inter', -apple-system, BlinkMacSystemFont,
+    'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* HUD gutter — viewport padding that grows with the screen and never
+   collides with phone notches / home indicators. */
+:root {
+  --hud-pad: 0.75rem;
+}
+@media (min-width: 640px) {
+  :root {
+    --hud-pad: 1rem;
+  }
+}
+@media (min-width: 1280px) {
+  :root {
+    --hud-pad: 1.25rem;
+  }
+}
+
+@layer base {
+  /* Fluid global scale: every rem-based size in the UI (including the whole
+     HUD type scale) scales smoothly from a 320px phone to a 4K display. */
+  html {
+    font-size: clamp(14px, 12.6px + 0.24vw, 16.5px);
+  }
+
+  body {
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: var(--color-void);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  code,
+  pre {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+}
+
+/* Full-viewport HUD inset: gutter + device safe areas in one utility. */
+@utility hud-safe {
+  padding-top: max(var(--hud-pad), env(safe-area-inset-top));
+  padding-right: max(var(--hud-pad), env(safe-area-inset-right));
+  padding-bottom: max(var(--hud-pad), env(safe-area-inset-bottom));
+  padding-left: max(var(--hud-pad), env(safe-area-inset-left));
+}
+
+/* Thin instrument-panel scrollbar. */
+.custom-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+.custom-scrollbar::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: rgba(10, 12, 16, 0.4);
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 9999px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 240, 255, 0.45);
+}
+
+/* Respect users who opt out of motion. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
