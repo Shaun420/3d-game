@@ -69,6 +69,11 @@ scripts/                     headless verification tooling (playwright)
 - **Terrain parity Go ↔ JS**: max diff `7.1e-15` over 300 random points. The two
   implementations are byte-identical in constants; the app re-checks this on
   every load and displays the measured number in the HUD/inspector.
+- **Light scattering**: sun-aligned crepuscular god-ray cones at the ruins
+  (`worldObjects.ts` `updateGodRays`). Shafts re-orient per-frame toward the
+  live sun direction; opacity modulated by sun elevation (strong at dawn/dusk,
+  off at noon/night). Geometric only — no ray marching, ~6 additive cones,
+  CPU-cheap. Verified at dawn/noon/dusk/night in `scripts/shots/ls_ruins_*.png`.
 - **Telemetry is real**: goroutines/heap/gc come from `runtime.ReadMemStats`;
   when the kernel is down the UI says `KERNEL OFFLINE` instead of faking numbers.
 - **UI revamp complete**: token-driven design system (`src/index.css` `@theme`),
