@@ -133,6 +133,7 @@ export function App() {
     normalOverrideMat: THREE.MeshNormalMaterial;
     depthOverrideMat: THREE.MeshDepthMaterial;
     lastEnvMapHour: number;
+    lastPmremRebuildAt?: number;
     instanceCount?: number;
   }>({
     benchmarkCtrl: new BenchmarkController(),
@@ -144,6 +145,7 @@ export function App() {
     normalOverrideMat: new THREE.MeshNormalMaterial(),
     depthOverrideMat: new THREE.MeshDepthMaterial({ depthPacking: THREE.BasicDepthPacking }),
     lastEnvMapHour: -99,
+    lastPmremRebuildAt: 0,
   });
 
   // Hardware probe + adaptive quality (RAGE-style frame budget)
@@ -170,6 +172,64 @@ export function App() {
     setActiveDrawer(null);
   }, []);
 
+  // ------------------------------------------------------------------
+  // updateSkyAndSunForTimeOfDay — cheap per-frame light/sky uniform
+  // updates. Called every frame while timeOfDay changes (slider drag,
+  // orbit cycle). Zero resource rebuilds — just Vector3/Color copies.
+  // ------------------------------------------------------------------
+  const updateSkyAndSunForTimeOfDay = useCallback((tod: number) => {
+    const {
+      ambientLight, skyUniforms, waterUniforms, csm, sunLight, scene,
+    } = engineRefs.current;
+    if (!ambientLight || !scene) return;
+
+    const settings = settingsRef.current;
+    const solarAngle = ((tod - 6.0) / 24.0) * Math.PI * 2.0;
+    const sunElev = Math.sin(solarAngle);
+    const sunAzim = Math.cos(solarAngle);
+    const sunVec = new THREE.Vector3(
+      sunAzim * 130,
+      Math.max(-35, sunElev * 125),
+      Math.sin(solarAngle * 0.7) * 85,
+    );
+
+    const timeSample = sampleTimeOfDay(tod);
+    const currentSunColor = timeSample.sun.clone();
+
+    const sunLights = csm ? csm.lights : sunLight ? [sunLight] : [];
+    if (csm) {
+      const dirTowardSun = sunVec.clone();
+      if (dirTowardSun.y < 22) dirTowardSun.y = 22;
+      csm.lightDirection.copy(dirTowardSun.normalize());
+    } else if (sunLight) {
+      sunLight.position.copy(sunVec);
+    }
+    for (const l of sunLights) {
+      l.color.copy(currentSunColor);
+      l.intensity = timeSample.sunIntensity;
+    }
+    ambientLight.color.copy(timeSample.ambient);
+    ambientLight.intensity = timeSample.ambientIntensity;
+
+    if (skyUniforms) {
+      skyUniforms.uSunDirection.value.copy(sunVec).normalize();
+      skyUniforms.uSunColor.value.copy(currentSunColor);
+      skyUniforms.uNightFactor.value = 1.0 - timeSample.dayNightBalance;
+      skyUniforms.uZenithColor.value.copy(timeSample.zenith);
+      skyUniforms.uHorizonColor.value.copy(timeSample.horizon);
+      scene.fog = new THREE.FogExp2(
+        timeSample.fog,
+        settings.debugMode === 'depth-fog' ? 0.014 : settings.fogDensity,
+      );
+    }
+
+    if (waterUniforms && skyUniforms) {
+      waterUniforms.uSunDirection.value.copy(sunVec).normalize();
+      waterUniforms.uSunColor.value.copy(currentSunColor);
+      waterUniforms.uSkyHorizonColor.value.copy(skyUniforms.uHorizonColor.value);
+    }
+  }, []);
+
   // Synchronize Graphics Settings to Three.js Renderer, Shadows, Bloom, Fog & Shaders
   const syncGraphicsSettingsToEngine = useCallback((next: GraphicsSettings) => {
     const prev = settingsRef.current;
@@ -182,9 +242,6 @@ export function App() {
       bloomPass,
       sunLight,
       csm,
-      ambientLight,
-      skyUniforms,
-      waterUniforms,
       waterMesh,
       worldHandles,
     } = engineRefs.current;
@@ -252,68 +309,20 @@ export function App() {
       waterMesh.visible = true;
     }
 
-    // 7. Solar Ephemeris & Time of Day Lighting
-    const solarAngle = ((next.timeOfDay - 6.0) / 24.0) * Math.PI * 2.0;
-    const sunElev = Math.sin(solarAngle);
-    const sunAzim = Math.cos(solarAngle);
-    const sunVec = new THREE.Vector3(
-      sunAzim * 130,
-      Math.max(-35, sunElev * 125),
-      Math.sin(solarAngle * 0.7) * 85
-    );
-
-    if (ambientLight) {
-      // RAGE/GTA-style time-of-day table: sky, fog, ambient and sun colours all
-      // come from the keyed 24h ramp, so evening is orange because the light is
-      // orange — no screen-space colour filter required.
-      const timeSample = sampleTimeOfDay(next.timeOfDay);
-      const currentSunColor = timeSample.sun.clone();
-
-      const sunLights = csm ? csm.lights : sunLight ? [sunLight] : [];
-      if (csm) {
-        // CSM's lightDirection points from the scene toward the light source.
-        const dirTowardSun = sunVec.clone();
-        if (dirTowardSun.y < 22) dirTowardSun.y = 22; // keep cascades above ground after dusk
-        csm.lightDirection.copy(dirTowardSun.normalize());
-      } else if (sunLight) {
-        sunLight.position.copy(sunVec);
-      }
-      for (const l of sunLights) {
-        l.color.copy(currentSunColor);
-        l.intensity = timeSample.sunIntensity;
-      }
-      ambientLight.color.copy(timeSample.ambient);
-      ambientLight.intensity = timeSample.ambientIntensity;
-
-      // Sky Dome Shader Uniforms — colours come from the same time-of-day table
-      if (skyUniforms) {
-        skyUniforms.uSunDirection.value.copy(sunVec).normalize();
-        skyUniforms.uSunColor.value.copy(currentSunColor);
-        skyUniforms.uNightFactor.value = 1.0 - timeSample.dayNightBalance;
-        skyUniforms.uZenithColor.value.copy(timeSample.zenith);
-        skyUniforms.uHorizonColor.value.copy(timeSample.horizon);
-
-        // Fog takes the ramp's fog colour so distance fades with the same mood
-        scene.fog = new THREE.FogExp2(
-          timeSample.fog,
-          next.debugMode === 'depth-fog' ? 0.014 : next.fogDensity
-        );
-      }
-
-      if (waterUniforms && skyUniforms) {
-        waterUniforms.uSunDirection.value.copy(sunVec).normalize();
-        waterUniforms.uSunColor.value.copy(currentSunColor);
-        waterUniforms.uSkyHorizonColor.value.copy(skyUniforms.uHorizonColor.value);
-      }
-
-      // Regenerate PMREM Environment Reflection Map if timeOfDay shifted significantly
-      if (Math.abs(engineRefs.current.lastEnvMapHour - next.timeOfDay) > 0.8) {
-        engineRefs.current.lastEnvMapHour = next.timeOfDay;
-        const envTex = createProceduralEnvMap(renderer, next.timeOfDay);
-        scene.environment = next.waterReflections ? envTex : null;
-      } else if (!next.waterReflections) {
-        scene.environment = null;
-      }
+    // 7. Solar Ephemeris & Time of Day Lighting — cheap uniforms handled by
+    // updateSkyAndSunForTimeOfDay every frame. Here we only do the expensive
+    // PMREM env-map rebuild, throttled to 1 Hz so slider drags don't freeze.
+    const nowMs = performance.now();
+    if (
+      Math.abs(engineRefs.current.lastEnvMapHour - next.timeOfDay) > 0.8 &&
+      nowMs - (engineRefs.current.lastPmremRebuildAt ?? 0) >= 1000
+    ) {
+      engineRefs.current.lastEnvMapHour = next.timeOfDay;
+      engineRefs.current.lastPmremRebuildAt = nowMs;
+      const envTex = createProceduralEnvMap(renderer, next.timeOfDay);
+      scene.environment = next.waterReflections ? envTex : null;
+    } else if (!next.waterReflections) {
+      scene.environment = null;
     }
 
     // 8. G-Buffer / Render Pass Diagnostic Mode
@@ -347,11 +356,38 @@ export function App() {
     }
   }, []);
 
+  // Debounce time-of-day-only slider changes so rapid dragging doesn't
+  // trigger 60 expensive syncs/second. Sky uniforms update every frame via
+  // updateSkyAndSunForTimeOfDay; the full resource sync waits until the user
+  // stops dragging (~200ms).
+  const timeOfDayDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const handleUpdateSettings = useCallback(
     (partial: Partial<GraphicsSettings>) => {
       setSettings((prev) => {
         const updated = { ...prev, ...partial };
-        syncGraphicsSettingsToEngine(updated);
+
+        // If only timeOfDay changed (and auto cycle is off), defer the
+        // expensive sync; the cheap uniform update happens every frame.
+        const timeOnlyChanged =
+          partial.timeOfDay !== undefined &&
+          Object.keys(partial).length === 1 &&
+          !settingsRef.current.autoTimeCycle;
+
+        if (timeOnlyChanged) {
+          if (timeOfDayDebounceRef.current) {
+            clearTimeout(timeOfDayDebounceRef.current);
+          }
+          updateSkyAndSunForTimeOfDay(updated.timeOfDay);
+          timeOfDayDebounceRef.current = setTimeout(() => {
+            syncGraphicsSettingsToEngine(settingsRef.current);
+            timeOfDayDebounceRef.current = null;
+          }, 200);
+        } else {
+          updateSkyAndSunForTimeOfDay(updated.timeOfDay);
+          syncGraphicsSettingsToEngine(updated);
+        }
+
         return updated;
       });
     },
@@ -361,10 +397,12 @@ export function App() {
   const handleApplyPreset = useCallback(
     (presetName: QualityPresetName) => {
       const presetValues = QUALITY_PRESETS[presetName];
+      const next = { ...settingsRef.current, ...presetValues, preset: presetName };
+      updateSkyAndSunForTimeOfDay(next.timeOfDay);
       handleUpdateSettings({ ...presetValues, preset: presetName });
       showToast(`Applied [${presetName}] Graphics Fidelity Preset`);
     },
-    [handleUpdateSettings, showToast]
+    [handleUpdateSettings, showToast, updateSkyAndSunForTimeOfDay]
   );
 
   // Fast-Travel to any World Landmark or Asset Coords
@@ -735,6 +773,17 @@ export function App() {
     const recentFrameMs: number[] = Array(60).fill(16.6);
     let walkAnimPhase = 0;
 
+    // Throttle WASM boundary crossings to when the player actually moves,
+    // so a stationary player does not hit Go's ReadMemStats stop-the-world
+    // path every 166 ms.
+    let lastBiomeHashPos: { x: number; z: number } | null = null;
+    let lastBiomeName: string | null = null;
+    const BIOME_MOVE_THRESHOLD_M = 2;
+
+    // Throttle expensive engine sync (PMREM env-map rebuild, shadow cascades)
+    // so it doesn't run every frame during auto time-of-day cycle.
+    let lastSyncedHour: number | null = null;
+
     const animate = (now: number) => {
       animFrameId = requestAnimationFrame(animate);
 
@@ -746,6 +795,17 @@ export function App() {
       const frameMs = rawDt * 1000;
       recentFrameMs.push(frameMs);
       if (recentFrameMs.length > 60) recentFrameMs.shift();
+
+      // Log frame-time spikes alongside the last GC stats so stutters can be
+      // attributed to Go's ReadMemStats stop-the-world or JS heap GC.
+      if (frameMs > 33) {
+        const st = goWasmBridge.getRuntimeStats(0); // 1 Hz-throttled internally
+        console.log(
+          `[AETHERIA] frame spike ${frameMs.toFixed(1)}ms ` +
+          `(gcPauseMs=${st.gcPauseMs.toFixed(2)}, gcCycles=${st.gcCycles}, ` +
+          `heapMB=${st.heapAllocMB.toFixed(2)})`
+        );
+      }
 
       // Adaptive resolution: hold the 60 fps budget the way console ports do.
       const adaptiveResult = adaptiveRef.current.update(frameMs, now);
@@ -759,10 +819,20 @@ export function App() {
       }
 
       // 1. Update Dynamic Time-of-Day Cycle if active
+      // Cheap uniform updates every frame; expensive PMREM/shadow sync
+      // throttled via lastSyncedHour (below).
       if (settingsRef.current.autoTimeCycle) {
-        const nextHour = (settingsRef.current.timeOfDay + dt * 0.45) % 24;
+        const prevHour = settingsRef.current.timeOfDay;
+        const nextHour = (prevHour + dt * 0.45) % 24;
         settingsRef.current.timeOfDay = nextHour;
-        syncGraphicsSettingsToEngine(settingsRef.current);
+        updateSkyAndSunForTimeOfDay(nextHour);
+        if (
+          lastSyncedHour === null ||
+          Math.abs(((nextHour - lastSyncedHour + 24) % 24)) > 0.15
+        ) {
+          syncGraphicsSettingsToEngine(settingsRef.current);
+          lastSyncedHour = nextHour;
+        }
       }
 
       // 2. Animate World Shaders & Landmarks
@@ -841,9 +911,7 @@ export function App() {
           if (keys['Space'] || keys['KeyE']) pPos.y += flySpeed * 0.75;
           if (keys['KeyQ'] || keys['ControlLeft']) pPos.y -= flySpeed * 0.75;
 
-          const minGround = sampleTerrainHeight(pPos.x, pPos.z) + 1.2;
-          if (pPos.y < minGround) pPos.y = minGround;
-
+          // Free cam: no gravity, no floor — fly through anything.
           camera.position.copy(pPos);
           const lookTarget = pPos.clone().add(flyDir);
           camera.lookAt(lookTarget);
@@ -943,19 +1011,36 @@ export function App() {
       telemetryTimer += dt;
       if (telemetryTimer >= 0.16) {
         telemetryTimer = 0;
-        const avgMs =
-          recentFrameMs.reduce((acc, v) => acc + v, 0) / Math.max(1, recentFrameMs.length);
-        const sortedDesc = [...recentFrameMs].sort((a, b) => b - a);
-        const worstMs = sortedDesc[0] || avgMs;
+
+        // Single-pass min/max/avg — no spread, no sort, no allocation.
+        let sum = 0;
+        let minF = 1e9;
+        let maxF = -1e9;
+        for (let i = 0; i < recentFrameMs.length; i++) {
+          const v = recentFrameMs[i];
+          sum += v;
+          if (v < minF) minF = v;
+          if (v > maxF) maxF = v;
+        }
+        const count = Math.max(1, recentFrameMs.length);
+        const avgMs = sum / count;
+        const worstMs = maxF || avgMs;
 
         const px = engineRefs.current.playerPos.x;
         const py = engineRefs.current.playerPos.y;
         const pz = engineRefs.current.playerPos.z;
 
-        // invokes WASM spatial hash on current coordinates
-        goWasmBridge.spatialBiomeHash(px, pz);
+        // Only cross into WASM for spatial hash / biome when the player has
+        // moved enough to matter; otherwise reuse the last value.
+        let movedEnough =
+          !lastBiomeHashPos ||
+          Math.abs(px - lastBiomeHashPos.x) > BIOME_MOVE_THRESHOLD_M ||
+          Math.abs(pz - lastBiomeHashPos.z) > BIOME_MOVE_THRESHOLD_M;
+        if (movedEnough) {
+          goWasmBridge.spatialBiomeHash(px, pz);
+          lastBiomeHashPos = { x: px, z: pz };
+        }
 
-        // Check landmark proximity
         let nearestId: string | null = null;
         let minDist = 22;
         for (const lm of WORLD_LANDMARKS) {
@@ -967,6 +1052,12 @@ export function App() {
         }
         setActiveLandmarkId(nearestId);
 
+        let biome = lastBiomeName ?? '';
+        if (movedEnough || lastBiomeName === '') {
+          biome = goWasmBridge.biomeName(px, py, pz);
+          lastBiomeName = biome;
+        }
+
         setTelemetry({
           fps: Math.min(144, Math.round(1000 / Math.max(1, avgMs))),
           frameTimeMs: avgMs,
@@ -974,10 +1065,10 @@ export function App() {
           drawCalls: renderer.info.render.calls,
           triangles: renderer.info.render.triangles,
           instances: worldHandles.activeInstanceCount,
-          sparklineMs: [...recentFrameMs],
+          sparklineMs: recentFrameMs,
           playerPos: [px, py, pz],
           headingDeg: ((-engineRefs.current.yaw * 180) / Math.PI) % 360,
-          currentBiome: goWasmBridge.biomeName(px, py, pz),
+          currentBiome: biome,
           gpuFrameMs,
           wasmStats: goWasmBridge.getRuntimeStats(
             engineRefs.current.instanceCount ?? worldHandles.activeInstanceCount

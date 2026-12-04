@@ -71,6 +71,11 @@ scripts/                     headless verification tooling (playwright)
   every load and displays the measured number in the HUD/inspector.
 - **Telemetry is real**: goroutines/heap/gc come from `runtime.ReadMemStats`;
   when the kernel is down the UI says `KERNEL OFFLINE` instead of faking numbers.
+- **UI revamp complete**: token-driven design system (`src/index.css` `@theme`),
+  reusable primitives (`src/components/ui/`), layout slots (`src/components/layout/HudOverlay.tsx`),
+  all panels rewritten (TelemetryHUD, InspectorDrawer, SystemPanel, MinimapAndBenchmarkModal).
+  Verified headless at phone/tablet/desktop/ultrawide via `scripts/responsive-shots.mjs` —
+  zero page errors, no horizontal scroll, root font-size scales 14px → 16.5px.
 - **Rendered and inspected** with headless Chromium (SwiftShader) — screenshots in
   `scripts/shots/`. Renderer string there is SwiftShader, so FPS numbers in those
   shots are meaningless; real GPUs are far faster.
@@ -88,6 +93,7 @@ Every claim in the UI must be backed by code:
 | asset licenses | per-asset strings saying "see repo LICENSE"; only our own synthesised PBR is CC0 |
 | benchmark timing | report states rAF is refresh-capped and shows GPU ms only when the timer query exists |
 | triangle/draw counts | `renderer.info.autoReset=false`, reset once per frame so totals include every pass |
+| responsive HUD | layouts verified at phone/tablet/desktop/ultrawide via `scripts/responsive-shots.mjs`; zero page errors, no horizontal scroll |
 
 ## 5. Known issues / next work
 

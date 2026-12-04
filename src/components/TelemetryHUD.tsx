@@ -50,8 +50,10 @@ const DEBUG_MODES: { id: DebugRenderMode; key: string; label: string }[] = [
  * - Full instrument panel from sm up.
  * - On phones (< md) it collapses to an FPS chip with an expand toggle so
  *   the toolbar still fits beside it.
+ * - Wrapped in React.memo so a 6 Hz tick that produces unchanged values does
+ *   not force a full panel reconciliation.
  */
-export const TelemetryHUD: React.FC<TelemetryHUDProps> = ({
+export const TelemetryHUD = React.memo<TelemetryHUDProps>(({
   telemetry,
   preset,
   debugMode,
@@ -199,4 +201,4 @@ export const TelemetryHUD: React.FC<TelemetryHUDProps> = ({
       </div>
     </Panel>
   );
-};
+});

@@ -191,3 +191,33 @@ phone widths first (they break first).
 DON'T: hardcode hex or px text sizes; add a second button style; place
 interactive elements outside a `Panel`/`Dock` (they need pointer-events-auto);
 let two docks be open at once on compact screens.
+
+---
+
+## 10. Time-of-day performance pattern
+
+Changing `timeOfDay` (slider drag, orbit cycle, preset) touches two tiers of
+work with very different cost:
+
+| Tier | What | Cost | Update frequency |
+|------|------|------|------------------|
+| Cheap | sun vector, sky/fog/ambient colours, shader uniforms | ~microseconds | every frame |
+| Expensive | PMREM env-map cubemap rebuild, shadow map recreation | tens of ms | throttled |
+
+### Rule: split them
+
+1. **Cheap per-frame** — put in `updateSkyAndSunForTimeOfDay(tod)` (a
+   `useCallback` with `[]` deps that only copies `Vector3`/`Color` values and
+   sets uniforms). Call it every frame while `timeOfDay` changes so the sky
+   never lags behind the slider.
+2. **Expensive throttled** — keep in `syncGraphicsSettingsToEngine`, but gate
+   the PMREM rebuild behind `lastPmremRebuildAt` so it runs at most once per
+   second even when `timeOfDay` shifts constantly.
+3. **Debounce rapid input** — slider time-of-day changes are debounced (~200
+   ms) via `timeOfDayDebounceRef` so the expensive sync waits until the user
+   stops dragging. Auto cycle (orbit) uses `lastSyncedHour` (>0.15 game-hour
+   threshold) instead.
+
+Never call `createProceduralEnvMap` or rebuild shadow cascades on every
+slider tick — that's what caused the ~5s stutters and the freeze on fast
+time-of-day changes.

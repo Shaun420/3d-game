@@ -23,6 +23,7 @@ export interface GoWasmRuntimeStats {
   goVersion: string;
   targetArch: string;
   kernelStatus: string;
+
   goroutines: number;
   heapAllocMB: number;
   sysMemMB: number;
@@ -88,6 +89,9 @@ class GoWasmBridge {
   private active = false;
   private failure: string | null = null;
   private lastStatsAt = performance.now();
+  /** Throttle the real WASM boundary crossing to ~1 Hz (gcPauseMs comes from Go GC). */
+  private lastRuntimeStatsAt = 0;
+  private lastRuntimeStatsSnapshot: Record<string, number | string> = {};
   private lastCallCount = 0;
   private callsPerSec = 0;
   private parityMaxDiff: number | null = null;
@@ -258,7 +262,18 @@ class GoWasmBridge {
       };
     }
 
-    const s = g.goGetRuntimeStats(activeInstances);
+    // Throttle the actual WASM boundary crossing to ~1 Hz so a 6 Hz telemetry
+    // tick does not trigger stop-the-world Go GC via ReadMemStats every frame.
+    let s: Record<string, number | string>;
+    if (now - this.lastRuntimeStatsAt >= 1000) {
+      s = g.goGetRuntimeStats(activeInstances);
+      this.lastRuntimeStatsAt = now;
+    } else {
+      // Return the last measured values between crossings so the HUD still
+      // shows live numbers (fps/frame-time come from JS anyway).
+      s = this.lastRuntimeStatsSnapshot;
+    }
+
     const num = (k: string): number => {
       const v = s[k];
       return typeof v === 'number' ? v : Number(v) || 0;
@@ -274,6 +289,10 @@ class GoWasmBridge {
       this.callsPerSec = Math.round((calls - this.lastCallCount) / elapsed);
       this.lastCallCount = calls;
       this.lastStatsAt = now;
+    }
+
+    if (Object.keys(s).length > 0) {
+      this.lastRuntimeStatsSnapshot = s;
     }
 
     return {
