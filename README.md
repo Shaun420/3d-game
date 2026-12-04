@@ -17,17 +17,17 @@ It renders a multi-biome world (PBR calibration sanctuary, mirror lake, ancient 
 
 ---
 
-## UI at a glance
+## Scenes at a glance
 
-Responsive HUD verified headlessly at phone, tablet, desktop and ultrawide viewports ([`scripts/responsive-shots.mjs`](scripts/responsive-shots.mjs)):
+Full-resolution (1920×1080) renders across biomes and times of day:
 
-| Mobile portrait (390×844) | Tablet (820×1180) |
+| PBR Calibration Sanctuary — noon | Mirror Lake — evening |
 |---|---|
-| <img src="scripts/shots/ui-mobile-portrait.png" alt="Mobile portrait UI" width="200"/> | <img src="scripts/shots/ui-tablet.png" alt="Tablet UI" width="400"/> |
+| <img src="scripts/shots/scene_sanctuary_noon.png" alt="Sanctuary noon" width="400"/> | <img src="scripts/shots/scene_lake_evening.png" alt="Lake evening" width="400"/> |
 
-| Desktop (1440×900) | Ultrawide (2560×1080) |
+| Ancient Sun-Dial Ruins — night | Prismatic Crystal Basin — dawn |
 |---|---|
-| <img src="scripts/shots/ui-desktop.png" alt="Desktop UI" width="700"/> | <img src="scripts/shots/ui-ultrawide.png" alt="Ultrawide UI" width="700"/> |
+| <img src="scripts/shots/scene_ruins_night.png" alt="Ruins night" width="400"/> | <img src="scripts/shots/scene_crystal_dawn.png" alt="Crystal dawn" width="400"/> |
 
 The layout reflows from an icon-only bottom-sheet dock on phones to full instrument panels on desktop, with safe-area insets for notches and home indicators. See [`docs/UI_GUIDELINES.md`](docs/UI_GUIDELINES.md) for how to add new UI components.
 
