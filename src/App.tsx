@@ -120,6 +120,8 @@ export function App() {
     gpuTimer?: GpuFrameTimer;
     registerCSM?: (root: THREE.Object3D) => void;
     ambientLight?: THREE.HemisphereLight;
+    /** Weak fill light from above — sky bounce that actually illuminates shadowed surfaces. */
+    fillLight?: THREE.DirectionalLight;
     skyUniforms?: Record<string, THREE.IUniform>;
     waterUniforms?: Record<string, THREE.IUniform>;
     waterMesh?: THREE.Mesh;
@@ -209,7 +211,8 @@ export function App() {
       l.intensity = timeSample.sunIntensity;
     }
     ambientLight.color.copy(timeSample.ambient);
-    ambientLight.intensity = timeSample.ambientIntensity;
+    // Boost skylight bounce so shadowed surfaces actually receive illumination
+    ambientLight.intensity = timeSample.ambientIntensity * 1.6;
 
     if (skyUniforms) {
       skyUniforms.uSunDirection.value.copy(sunVec).normalize();
@@ -227,6 +230,16 @@ export function App() {
       waterUniforms.uSunDirection.value.copy(sunVec).normalize();
       waterUniforms.uSunColor.value.copy(currentSunColor);
       waterUniforms.uSkyHorizonColor.value.copy(skyUniforms.uHorizonColor.value);
+    }
+
+    // Fill light: weak sky bounce from above, strongest at dawn/dusk when
+    // shadows are longest, weakest at noon, off at night.
+    const fillLight = engineRefs.current.fillLight;
+    if (fillLight) {
+      fillLight.color.copy(timeSample.zenith);
+      // Intensity bell curve: max ~0.15 at low sun, 0 at noon and night
+      const fillIntensity = Math.max(0, 1.0 - Math.abs(sunElev) / 18.0) * 0.15;
+      fillLight.intensity = fillIntensity;
     }
 
     // CPU-optimal light scattering: sun-aligned crepuscular shafts whose
@@ -521,6 +534,13 @@ export function App() {
     const ambientLight = new THREE.HemisphereLight(0xdbeafe, 0x4a4436, 0.6);
     scene.add(ambientLight);
 
+    // Weak fill light from above — sky bounce that actually illuminates
+    // shadowed surfaces. Much weaker than the sun, coloured by the sky.
+    const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.15);
+    fillLight.position.set(0, 50, 0);
+    fillLight.castShadow = false;
+    scene.add(fillLight);
+
     // 4. Cascade Shadow Maps: one directional light per cascade so near-field
     // shadows stay crisp while the far cascade still covers the open world.
     // If CSM cannot be constructed we fall back to a single shadow light.
@@ -641,6 +661,7 @@ export function App() {
     engineRefs.current.gpuTimer = gpuTimer;
     engineRefs.current.registerCSM = registerCSM;
     engineRefs.current.ambientLight = ambientLight;
+    engineRefs.current.fillLight = fillLight;
     engineRefs.current.skyUniforms = skyUniforms;
     engineRefs.current.waterUniforms = waterUniforms;
     engineRefs.current.waterMesh = waterMesh;
