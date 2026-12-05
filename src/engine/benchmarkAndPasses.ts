@@ -33,6 +33,7 @@ export interface GraphicsSettings {
   waterReflections: boolean;
   godRaysEnabled: boolean;
   debugMode: DebugRenderMode;
+  colorGradeEnabled: boolean;
 }
 
 export const QUALITY_PRESETS: Record<QualityPresetName, Partial<GraphicsSettings>> = {
@@ -46,6 +47,7 @@ export const QUALITY_PRESETS: Record<QualityPresetName, Partial<GraphicsSettings
     bloomStrength: 0.0,
     waterReflections: false,
     godRaysEnabled: false,
+    colorGradeEnabled: false,
     anisotropy: 1,
   },
   MEDIUM: {
@@ -58,6 +60,7 @@ export const QUALITY_PRESETS: Record<QualityPresetName, Partial<GraphicsSettings
     bloomStrength: 0.35,
     waterReflections: true,
     godRaysEnabled: true,
+    colorGradeEnabled: true,
     anisotropy: 4,
   },
   HIGH: {
@@ -70,6 +73,7 @@ export const QUALITY_PRESETS: Record<QualityPresetName, Partial<GraphicsSettings
     bloomStrength: 0.48,
     waterReflections: true,
     godRaysEnabled: true,
+    colorGradeEnabled: true,
     anisotropy: 8,
   },
   ULTRA: {
@@ -82,6 +86,7 @@ export const QUALITY_PRESETS: Record<QualityPresetName, Partial<GraphicsSettings
     bloomStrength: 0.56,
     waterReflections: true,
     godRaysEnabled: true,
+    colorGradeEnabled: true,
     anisotropy: 16,
   },
   EXTREME: {
@@ -94,6 +99,7 @@ export const QUALITY_PRESETS: Record<QualityPresetName, Partial<GraphicsSettings
     bloomStrength: 0.65,
     waterReflections: true,
     godRaysEnabled: true,
+    colorGradeEnabled: true,
     anisotropy: 16,
   },
 };
@@ -116,6 +122,7 @@ export const DEFAULT_GRAPHICS_SETTINGS: GraphicsSettings = {
   anisotropy: 16,
   waterReflections: true,
   godRaysEnabled: true,
+  colorGradeEnabled: true,
   debugMode: 'final-pbr',
 };
 

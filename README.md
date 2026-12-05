@@ -51,6 +51,22 @@ CPU-optimal: static cone meshes re-oriented per-frame toward the sun, opacity mo
 
 ---
 
+## Color Grade Showcase
+
+GPU post-process color grading that follows the eye's perception through the day — neutral at noon, yellow-orange at evening, deep blue at night. Smoothstep transitions blend between grades as the sun moves; no hard cuts, no CPU per-pixel math:
+
+| Dawn — yellow | Noon — neutral |
+|---|---|
+| <img src="scripts/shots/cg_ruins_dawn.png" alt="Ruins dawn" width="400"/> | <img src="scripts/shots/cg_ruins_noon.png" alt="Ruins noon" width="400"/> |
+
+| Dusk — orange | Night — blue |
+|---|---|
+| <img src="scripts/shots/cg_ruins_dusk.png" alt="Ruins dusk" width="400"/> | <img src="scripts/shots/cg_ruins_night.png" alt="Ruins night" width="400"/> |
+
+CPU-optimal: single full-screen fragment shader pass — zero CPU per-pixel cost, togglable in the Graphics Fidelity Lab.
+
+---
+
 ## Table of contents
 
 - [Feature list](#feature-list)

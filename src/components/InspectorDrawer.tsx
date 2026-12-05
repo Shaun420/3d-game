@@ -245,6 +245,12 @@ export const InspectorDrawer: React.FC<InspectorDrawerProps> = ({
                 checked={settings.godRaysEnabled}
                 onChange={(v) => onUpdateSettings({ godRaysEnabled: v })}
               />
+              <TogglePill
+                label="Color grade"
+                tone="amber"
+                checked={settings.colorGradeEnabled}
+                onChange={(v) => onUpdateSettings({ colorGradeEnabled: v })}
+              />
             </div>
 
             <div className="space-y-1 pt-1">

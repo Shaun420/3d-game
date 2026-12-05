@@ -36,6 +36,7 @@ import {
   OnlineAssetEntry,
   populateOpenWorld,
 } from './engine/worldObjects';
+import { ColorGradePass } from './engine/colorGradePass';
 import {
   BenchmarkController,
   BenchmarkResultReport,
@@ -125,6 +126,8 @@ export function App() {
     skyUniforms?: Record<string, THREE.IUniform>;
     waterUniforms?: Record<string, THREE.IUniform>;
     waterMesh?: THREE.Mesh;
+    /** GPU time-of-day color grade pass (post-process). */
+    colorGradePass?: ColorGradePass;
     worldHandles?: AnimatedWorldHandles;
     benchmarkCtrl: BenchmarkController;
     playerPos: THREE.Vector3;
@@ -242,6 +245,12 @@ export function App() {
       fillLight.intensity = fillIntensity;
     }
 
+    // GPU color grade: normalized time-of-day (0 = midnight, 0.5 = noon).
+    const colorGradePass = engineRefs.current.colorGradePass;
+    if (colorGradePass && settingsRef.current.colorGradeEnabled) {
+      colorGradePass.setTimeOfDay(tod / 24.0);
+    }
+
     // CPU-optimal light scattering: sun-aligned crepuscular shafts whose
     // intensity tracks the sun elevation (strong at dawn/dusk, off at noon/night).
     const worldHandles = engineRefs.current.worldHandles;
@@ -292,6 +301,12 @@ export function App() {
       bloomPass.strength = next.bloomStrength;
       bloomPass.threshold = next.bloomThreshold;
       bloomPass.radius = next.bloomRadius;
+    }
+
+    // GPU color grade pass toggle — cheap full-screen shader, disabled on LOW.
+    const colorGradePass = engineRefs.current.colorGradePass;
+    if (colorGradePass && prev.colorGradeEnabled !== next.colorGradeEnabled) {
+      colorGradePass.enabled = next.colorGradeEnabled;
     }
 
     // 4. Shadow Cascades — one light per cascade when CSM is active
@@ -517,6 +532,12 @@ export function App() {
     const renderPass = new RenderPass(scene, camera);
     composer.addPass(renderPass);
 
+    // GPU time-of-day color grade: yellow evening, blue night, neutral day.
+    // Runs on the GPU as a single full-screen pass — zero CPU per-pixel cost.
+    const colorGradePass = new ColorGradePass();
+    colorGradePass.enabled = settingsRef.current.colorGradeEnabled;
+    composer.addPass(colorGradePass);
+
     const bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
       settingsRef.current.bloomStrength,
@@ -656,6 +677,7 @@ export function App() {
     engineRefs.current.camera = camera;
     engineRefs.current.composer = composer;
     engineRefs.current.bloomPass = bloomPass;
+    engineRefs.current.colorGradePass = colorGradePass;
     engineRefs.current.sunLight = sunLight;
     engineRefs.current.csm = csm;
     engineRefs.current.gpuTimer = gpuTimer;
