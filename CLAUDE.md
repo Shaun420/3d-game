@@ -74,6 +74,12 @@ scripts/                     headless verification tooling (playwright)
   live sun direction; opacity modulated by sun elevation (strong at dawn/dusk,
   off at noon/night). Geometric only — no ray marching, ~6 additive cones,
   CPU-cheap. Verified at dawn/noon/dusk/night in `scripts/shots/ls_ruins_*.png`.
+- **GPU color grade pass** (`src/engine/colorGradePass.ts`): single full-screen
+  fragment shader post-process. Grades keyed to normalized time-of-day —
+  neutral day, yellow-orange evening, deep blue night — with smoothstep
+  blending between phases so colour shifts drift gradually like eye perception.
+  Zero CPU per-pixel cost; togglable via `colorGradeEnabled`. Verified at
+  dawn/noon/dusk/night in `scripts/shots/cg_ruins_*.png`.
 - **Telemetry is real**: goroutines/heap/gc come from `runtime.ReadMemStats`;
   when the kernel is down the UI says `KERNEL OFFLINE` instead of faking numbers.
 - **UI revamp complete**: token-driven design system (`src/index.css` `@theme`),
