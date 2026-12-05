@@ -48,7 +48,12 @@ type GoGlobals = {
   goSpatialBiomeHash?: (x: number, z: number) => number;
   goGetRuntimeStats?: (instances: number) => Record<string, number | string>;
   goEngineInfo?: () => Record<string, number | string>;
-  goGenerateFoliageInstances?: (density: number, seed: number) => Record<string, Float32Array | number>;
+  goGenerateInstanceMatrices?: (
+    positions: Float32Array,
+    scales: Float32Array,
+    rotations: Float32Array,
+    colors?: Float32Array,
+  ) => Record<string, Float32Array>;
   Go?: new () => {
     importObject: WebAssembly.Imports;
     run(instance: WebAssembly.Instance): Promise<void>;
@@ -237,35 +242,31 @@ class GoWasmBridge {
   }
 
   /**
-   * Batch-generates all foliage instance matrices/colors in Go WASM.
-   * Returns typed arrays (Float32Array) that JS copies directly into
-   * InstancedMesh buffers — one boundary crossing per InstancedMesh type
-   * instead of one setMatrixAt call per instance.
+   * Batch-generates instance matrices/colors in Go WASM.
+   * General-purpose: JS provides positions/scales/rotations/colors arrays,
+   * Go returns column-major matrices (Three.js layout) and colors as
+   * Float32Arrays. One boundary crossing per InstancedMesh type instead of
+   * one setMatrixAt call per instance.
    */
-  generateFoliageInstances(densityMultiplier: number, seed: number): {
-    treeMatrices: Float32Array;
-    treeColors: Float32Array;
-    treeCount: number;
-    rockMatrices: Float32Array;
-    rockCount: number;
-    grassMatrices: Float32Array;
-    grassColors: Float32Array;
-    grassCount: number;
-  } | null {
+  generateInstanceMatrices(
+    positions: Float32Array,
+    scales: Float32Array,
+    rotations: Float32Array,
+    colors?: Float32Array,
+  ): { matrices: Float32Array; colors: Float32Array } | null {
     const g = globalThis as GoGlobals;
-    if (!this.active || typeof g.goGenerateFoliageInstances !== 'function') {
+    if (!this.active || typeof g.goGenerateInstanceMatrices !== 'function') {
       return null;
     }
-    const result = g.goGenerateFoliageInstances(densityMultiplier, seed);
+    const result = g.goGenerateInstanceMatrices(
+      positions,
+      scales,
+      rotations,
+      colors
+    );
     return {
-      treeMatrices: result.treeMatrices as Float32Array,
-      treeColors: result.treeColors as Float32Array,
-      treeCount: result.treeCount as number,
-      rockMatrices: result.rockMatrices as Float32Array,
-      rockCount: result.rockCount as number,
-      grassMatrices: result.grassMatrices as Float32Array,
-      grassColors: result.grassColors as Float32Array,
-      grassCount: result.grassCount as number,
+      matrices: result.matrices as Float32Array,
+      colors: result.colors as Float32Array,
     };
   }
 

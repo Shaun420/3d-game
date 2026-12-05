@@ -223,191 +223,113 @@ func jsEngineInfo(this js.Value, args []js.Value) any {
 	})
 }
 
-// jsGenerateFoliageInstances generates all instance matrices and colors in Go
-// for the hardware-instanced foliage system. Returns typed arrays (Float32Array)
-// so JS can copy them into InstancedMesh buffers with a single boundary crossing
-// per InstancedMesh type instead of one setMatrixAt call per instance.
+// jsGenerateInstanceMatrices converts per-instance placement data into
+// InstancedMesh-ready matrix and color buffers. General-purpose: works for
+// any environment, any model type, any placement strategy. JS decides WHERE
+// to place instances (using Go terrain sampling, spatial hash, etc.) and
+// builds the input arrays; Go does the matrix math in one batch.
 //
-// Args: [densityMultiplier float64, seed uint32]
-// Returns: JS object with:
-//   treeMatrices  Float32Array (16 * placedTrees)
-//   treeColors    Float32Array (3 * placedTrees)
-//   treeCount     float64
-//   rockMatrices  Float32Array (16 * placedRocks)
-//   rockCount     float64
-//   grassMatrices Float32Array (16 * placedGrass)
-//   grassColors   Float32Array (3 * placedGrass)
-//   grassCount    float64
-func jsGenerateFoliageInstances(this js.Value, args []js.Value) any {
-	if len(args) < 2 {
+// Args:
+//   positions  Float32Array (3 per instance: x, y, z)
+//   scales     Float32Array (1 per instance: uniform scale, or 3: sx, sy, sz)
+//   rotations  Float32Array (1 per instance: yaw around Y axis)
+//   colors     Float32Array (3 per instance: r, g, b) or null
+//
+// Returns JS object:
+//   matrices Float32Array (16 per instance, column-major, Three.js layout)
+//   colors   Float32Array (3 per instance) — copies input or generates
+//              neutral white if input was null
+func jsGenerateInstanceMatrices(this js.Value, args []js.Value) any {
+	if len(args) < 3 {
 		return nil
 	}
 	stats.wasmCalls++
 
-	density := args[0].Float()
-	var seed uint32 = uint32(args[1].Int())
+	positions := jsToFloat32Slice(args[0])
+	scales := jsToFloat32Slice(args[1])
+	rotations := jsToFloat32Slice(args[2])
 
-	// LCG matching worldObjects.ts exactly: seed = (seed*1664525 + 1013904223) >>> 0
-	rand := func() float64 {
-		seed = seed*1664525 + 1013904223 // uint32 wraps mod 2^32 == JS >>> 0
-		return float64(seed) / 4294967296.0
+	var colors []float32
+	if len(args) > 3 && !args[3].IsNull() && !args[3].IsUndefined() {
+		colors = jsToFloat32Slice(args[3])
 	}
 
-	treeCount := int(float64(650) * density)
-	rockCount := int(float64(420) * density)
-	grassCount := int(float64(4200) * density)
+	n := len(positions) / 3
+	if n == 0 {
+		return newObject(map[string]js.Value{
+			"matrices": toFloat32Array([]float32{}),
+			"colors":   toFloat32Array([]float32{}),
+		})
+	}
 
-	// Pre-size buffers (worst case: we try count*2 placements)
-	treeMatrices := make([]float32, 0, treeCount*3*16)
-	treeColors := make([]float32, 0, treeCount*3)
-	rockMatrices := make([]float32, 0, rockCount*16)
-	grassMatrices := make([]float32, 0, grassCount*16)
-	grassColors := make([]float32, 0, grassCount*3)
+	if len(scales) < n && len(scales) < n*3 {
+		return nil
+	}
+	if len(rotations) < n {
+		return nil
+	}
 
-	const waterLevel = -1.35 // mirrors src/engine/worldTerrain.ts WATER_LEVEL
+	uniformScale := len(scales) == n
 
-	placedTrees := 0
-	placedRocks := 0
-	placedGrass := 0
+	matrices := make([]float32, 0, n*16)
+	outColors := make([]float32, 0, n*3)
 
-	// --- Trees (3 meshes per tree share one matrix + color) ---
-	for i := 0; i < treeCount*2 && placedTrees < treeCount; i++ {
-		tx := (rand() - 0.5) * 310
-		tz := (rand() - 0.5) * 310
+	for i := 0; i < n; i++ {
+		x, y, z := positions[i*3], positions[i*3+1], positions[i*3+2]
 
-		if math.Hypot(tx+22, tz+18) < 17 { // sanctuary
-			continue
-		}
-		if math.Hypot(tx-48, tz+36) < 15 { // ruins
-			continue
-		}
-		if math.Hypot(tx+48, tz-42) < 12 { // crystal
-			continue
-		}
-
-		ty := SampleTerrainHeight(tx, tz)
-		if ty < waterLevel+0.9 || ty > 23.0 {
-			continue
+		var sx, sy, sz float32
+		if uniformScale {
+			s := scales[i]
+			sx, sy, sz = s, s, s
+		} else {
+			sx, sy, sz = scales[i*3], scales[i*3+1], scales[i*3+2]
 		}
 
-		scale := 0.72 + rand()*0.75
-		yaw := rand() * math.Pi * 2
-		sx, sy := scale, scale*(0.9+rand()*0.25)
-
-		cy, sy_ := math.Cos(yaw), math.Sin(yaw)
+		yaw := rotations[i]
+		cy, sy_ := math.Cos(float64(yaw)), math.Sin(float64(yaw))
 
 		m := [16]float32{
-			float32(cy * sx), 0, float32(-sy_ * sx), 0,
-			0, float32(sy), 0, 0,
-			float32(sy_ * scale), 0, float32(cy * scale), 0,
-			float32(tx), float32(ty), float32(tz), 1,
+			float32(float64(cy) * float64(sx)), 0, float32(-float64(sy_) * float64(sx)), 0,
+			0, float32(float64(sy)), 0, 0,
+			float32(float64(sy_) * float64(sz)), 0, float32(float64(cy) * float64(sz)), 0,
+			float32(x), float32(y), float32(z), 1,
 		}
+		matrices = append(matrices, m[:]...)
 
-		for _, v := range m {
-			treeMatrices = append(treeMatrices, v)
+		if len(colors) >= n*3 {
+			outColors = append(outColors, colors[i*3], colors[i*3+1], colors[i*3+2])
+		} else {
+			outColors = append(outColors, 1, 1, 1)
 		}
-
-		h := 0.31 + (rand()-0.5)*0.07
-		s := 0.5
-		l := 0.3 + rand()*0.16
-		r, g, b := hslToRGB(h, s, l)
-		treeColors = append(treeColors, float32(r), float32(g), float32(b))
-
-		placedTrees++
-	}
-
-	// --- Rocks ---
-	for i := 0; i < rockCount*2 && placedRocks < rockCount; i++ {
-		rx := (rand() - 0.5) * 320
-		rz := (rand() - 0.5) * 320
-
-		if math.Hypot(rx+22, rz+18) < 15 { // sanctuary
-			continue
-		}
-		ry := SampleTerrainHeight(rx, rz)
-		if ry < waterLevel-0.5 {
-			continue
-		}
-
-		yaw := rand() * math.Pi * 3
-		cy, sy_ := math.Cos(yaw), math.Sin(yaw)
-		sx0 := 0.5 + rand()*1.8
-		sy0 := 0.4 + rand()*1.1
-		sz0 := 0.5 + rand()*1.8
-
-		m := [16]float32{
-			float32(cy * sx0), 0, float32(-sy_ * sx0), 0,
-			0, float32(sy0), 0, 0,
-			float32(sy_ * sz0), 0, float32(cy * sz0), 0,
-			float32(rx), float32(ry + 0.2), float32(rz), 1,
-		}
-		for _, v := range m {
-			rockMatrices = append(rockMatrices, v)
-		}
-		placedRocks++
-	}
-
-	// --- Grass ---
-	for i := 0; i < grassCount*2 && placedGrass < grassCount; i++ {
-		gx := (rand() - 0.5) * 260
-		gz := (rand() - 0.5) * 260
-
-		if math.Hypot(gx+22, gz+18) < 14.5 { // sanctuary
-			continue
-		}
-		if math.Hypot(gx-48, gz+36) < 13.0 { // ruins
-			continue
-		}
-		gy := SampleTerrainHeight(gx, gz)
-		if gy < waterLevel+0.6 || gy > 16.5 {
-			continue
-		}
-
-		yaw := rand() * math.Pi * 2
-		cy, sy_ := math.Cos(yaw), math.Sin(yaw)
-		gs := 0.7 + rand()*0.9
-
-		m := [16]float32{
-			float32(cy * gs), 0, float32(-sy_ * gs), 0,
-			0, float32(gs), 0, 0,
-			float32(sy_ * gs), 0, float32(cy * gs), 0,
-			float32(gx), float32(gy), float32(gz), 1,
-		}
-		for _, v := range m {
-			grassMatrices = append(grassMatrices, v)
-		}
-
-		h := 0.28 + (rand()-0.5)*0.09
-		s := 0.55
-		l := 0.36 + rand()*0.16
-		r, g, b := hslToRGB(h, s, l)
-		grassColors = append(grassColors, float32(r), float32(g), float32(b))
-
-		placedGrass++
-	}
-
-	// Copy slices into JS Float32Arrays
-	toFloat32Array := func(vals []float32) js.Value {
-		arr := js.Global().Get("Float32Array").New(len(vals))
-		for i, v := range vals {
-			arr.SetIndex(i, v)
-		}
-		return arr
 	}
 
 	return newObject(map[string]js.Value{
-		"treeMatrices": toFloat32Array(treeMatrices),
-		"treeColors":   toFloat32Array(treeColors),
-		"treeCount":    f64Val(float64(placedTrees)),
-		"rockMatrices": toFloat32Array(rockMatrices),
-		"rockCount":    f64Val(float64(placedRocks)),
-		"grassMatrices": toFloat32Array(grassMatrices),
-		"grassColors":   toFloat32Array(grassColors),
-		"grassCount":    f64Val(float64(placedGrass)),
+		"matrices": toFloat32Array(matrices),
+		"colors":   toFloat32Array(outColors),
 	})
 }
 
-// hue2rgb is a helper for hslToRGB.
+// jsToFloat32Slice converts a JS Float32Array to a Go []float32.
+func jsToFloat32Slice(v js.Value) []float32 {
+	if v.IsNull() || v.IsUndefined() {
+		return nil
+	}
+	length := v.Get("length").Int()
+	out := make([]float32, length)
+	for i := 0; i < length; i++ {
+		out[i] = float32(v.Index(i).Float())
+	}
+	return out
+}
+
+// toFloat32Array copies a Go slice into a JS Float32Array.
+func toFloat32Array(vals []float32) js.Value {
+	arr := js.Global().Get("Float32Array").New(len(vals))
+	for i, v := range vals {
+		arr.SetIndex(i, v)
+	}
+	return arr
+}
 func hue2rgb(p, q, t float64) float64 {
 	if t < 0 {
 		t += 1
@@ -454,7 +376,7 @@ func main() {
 	js.Global().Set("goComputeFidelityScore", js.FuncOf(jsFidelityScore))
 	js.Global().Set("goSpatialBiomeHash", js.FuncOf(jsSpatialHash))
 	js.Global().Set("goGetRuntimeStats", js.FuncOf(jsRuntimeStats))
-	js.Global().Set("goGenerateFoliageInstances", js.FuncOf(jsGenerateFoliageInstances))
+	js.Global().Set("goGenerateInstanceMatrices", js.FuncOf(jsGenerateInstanceMatrices))
 	js.Global().Set("goEngineInfo", js.FuncOf(jsEngineInfo))
 	js.Global().Set("goReady", true)
 

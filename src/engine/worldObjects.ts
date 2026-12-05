@@ -137,6 +137,7 @@ export function createExplorerAvatar(): {
 
   const coreRing = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.028, 12, 24), accentMat);
   coreRing.position.set(0, 1.2, -0.33);
+  coreRing.rotation.x = Math.PI / 2;
   root.add(coreRing);
 
   // Helmet & Visor
@@ -430,84 +431,84 @@ export function populateOpenWorld(
   );
 
   // Additive crepuscular light-shaft cones (geometric, not raymarched)
-// CPU-optimal volumetric light scattering: static cones re-oriented each frame
-// to stream from the sun direction, with opacity modulated by sun elevation.
-// Strong at dawn/dusk (low sun), weak at noon, off at night.
-const godRaysGroup = new THREE.Group();
-godRaysGroup.position.set(ruinX, ruinY + 7.5, ruinZ);
-scene.add(godRaysGroup);
+  // CPU-optimal volumetric light scattering: static cones re-oriented each frame
+  // to stream from the sun direction, with opacity modulated by sun elevation.
+  // Strong at dawn/dusk (low sun), weak at noon, off at night.
+  const godRaysGroup = new THREE.Group();
+  godRaysGroup.position.set(ruinX, ruinY + 7.5, ruinZ);
+  scene.add(godRaysGroup);
 
-const rayMat = new THREE.MeshBasicMaterial({
-  color: 0xffe8b0,
-  transparent: true,
-  opacity: 0.0,
-  side: THREE.DoubleSide,
-  depthWrite: false,
-  blending: THREE.AdditiveBlending,
-});
-
-// Ray cones: wider at top, narrow at base, open end faces the sun.
-// CylinderGeometry(radiusTop, radiusBottom, height) with open-ended=true
-// so the wide end points toward the sun and the narrow end occludes near ruins.
-const rayCones: THREE.Mesh[] = [];
-for (let i = 0; i < 6; i++) {
-  const rayCone = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.3, 4.0, 22, 14, 1, true),
-    rayMat
-  );
-  rayCone.position.set(
-    (i - 2.5) * 3.4,
-    -1.0,
-    (i % 2) * 3.0 - 1.5
-  );
-  rayCone.rotation.z = -0.4 + (i % 3) * 0.15;
-  rayCone.rotation.x = 0.2 + (i % 2) * 0.1;
-  godRaysGroup.add(rayCone);
-  rayCones.push(rayCone);
-}
-
-/**
- * Update god-ray light scattering each frame.
- * Called from the render loop alongside updateSkyAndSunForTimeOfDay.
- * - Rotates the shaft group to align with sun direction (shafts stream from sun)
- * - Modulates opacity by sun elevation: strong at low angles (dawn/dusk),
- *   weak at noon, off at night
- * - Slow subtle sway for organic feel without per-vertex cost
- */
-function updateGodRays(
-  sunDir: THREE.Vector3,
-  sunElev: number,
-  elapsedSec: number
-): void {
-  // Night cutoff: sun below horizon -> no shafts
-  const night = sunElev < -10.0;
-  const day = sunElev > 10.0;
-
-  // Intensity: bell curve around dawn/dusk (|elev| ~ 5-15 deg), zero at noon/night
-  const elev = Math.abs(sunElev);
-  let intensity = 0.0;
-  if (!night && !day) {
-    // Peak around +/-10 deg elevation, falloff toward zenith and horizon
-    intensity = Math.max(0.0, 1.0 - Math.abs(elev - 10.0) / 25.0);
-  }
-  // Slight pulse over time
-  const pulse = 0.75 + 0.25 * Math.sin(elapsedSec * 1.1);
-
-  rayMat.opacity = intensity * pulse * 0.035;
-
-  // Align shaft group so cones point from sun direction through the scene.
-  // sunDir points from scene toward sun; shafts should extend away from sun.
-  const shaftDir = sunDir.clone().negate();
-  // Point local +Y of the group toward shaftDir
-  godRaysGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), shaftDir);
-
-  // Subtle per-cone sway for organic volumetric feel
-  const sway = Math.sin(elapsedSec * 0.7) * 0.08;
-  rayCones.forEach((cone, i) => {
-    cone.rotation.z = -0.4 + (i % 3) * 0.15 + sway * (i % 2 ? 1 : -1);
-    cone.rotation.x = 0.2 + (i % 2) * 0.1 + sway * 0.5;
+  const rayMat = new THREE.MeshBasicMaterial({
+    color: 0xffe8b0,
+    transparent: true,
+    opacity: 0.0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
   });
-}
+
+  // Ray cones: wider at top, narrow at base, open end faces the sun.
+  // CylinderGeometry(radiusTop, radiusBottom, height) with open-ended=true
+  // so the wide end points toward the sun and the narrow end occludes near ruins.
+  const rayCones: THREE.Mesh[] = [];
+  for (let i = 0; i < 6; i++) {
+    const rayCone = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.3, 4.0, 22, 14, 1, true),
+      rayMat
+    );
+    rayCone.position.set(
+      (i - 2.5) * 3.4,
+      -1.0,
+      (i % 2) * 3.0 - 1.5
+    );
+    rayCone.rotation.z = -0.4 + (i % 3) * 0.15;
+    rayCone.rotation.x = 0.2 + (i % 2) * 0.1;
+    godRaysGroup.add(rayCone);
+    rayCones.push(rayCone);
+  }
+
+  /**
+   * Update god-ray light scattering each frame.
+   * Called from the render loop alongside updateSkyAndSunForTimeOfDay.
+   * - Rotates the shaft group to align with sun direction (shafts stream from sun)
+   * - Modulates opacity by sun elevation: strong at low angles (dawn/dusk),
+   *   weak at noon, off at night
+   * - Slow subtle sway for organic feel without per-vertex cost
+   */
+  function updateGodRays(
+    sunDir: THREE.Vector3,
+    sunElev: number,
+    elapsedSec: number
+  ): void {
+    // Night cutoff: sun below horizon -> no shafts
+    const night = sunElev < -10.0;
+    const day = sunElev > 10.0;
+
+    // Intensity: bell curve around dawn/dusk (|elev| ~ 5-15 deg), zero at noon/night
+    const elev = Math.abs(sunElev);
+    let intensity = 0.0;
+    if (!night && !day) {
+      // Peak around +/-10 deg elevation, falloff toward zenith and horizon
+      intensity = Math.max(0.0, 1.0 - Math.abs(elev - 10.0) / 25.0);
+    }
+    // Slight pulse over time
+    const pulse = 0.75 + 0.25 * Math.sin(elapsedSec * 1.1);
+
+    rayMat.opacity = intensity * pulse * 0.035;
+
+    // Align shaft group so cones point from sun direction through the scene.
+    // sunDir points from scene toward sun; shafts should extend away from sun.
+    const shaftDir = sunDir.clone().negate();
+    // Point local +Y of the group toward shaftDir
+    godRaysGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), shaftDir);
+
+    // Subtle per-cone sway for organic volumetric feel
+    const sway = Math.sin(elapsedSec * 0.7) * 0.08;
+    rayCones.forEach((cone, i) => {
+      cone.rotation.z = -0.4 + (i % 3) * 0.15 + sway * (i % 2 ? 1 : -1);
+      cone.rotation.x = 0.2 + (i % 2) * 0.1 + sway * 0.5;
+    });
+  }
 
   // ============================================================================
   // 3. MIRROR LAKE PAVILION & SOARING EXAMPLE WILDLIFE (18, 15)
@@ -672,7 +673,7 @@ function updateGodRays(
   });
 
   // ============================================================================
-  // 6. ATMOSPHERIC LUMINESCENT PARTICLES /POLLEN / FIREFLIES
+  // 6. ATMOSPHERIC LUMINESCENT PARTICLES / POLLEN / FIREFLIES
   // ============================================================================
   const particleCount = 650;
   const pPositions = new Float32Array(particleCount * 3);
@@ -753,185 +754,320 @@ function updateGodRays(
     const rockCount = Math.floor(420 * densityMultiplier);
     const grassCount = Math.floor(4200 * densityMultiplier);
 
-    // Try Go WASM batch generation first: one boundary crossing per
-    // InstancedMesh type (matrices + colors as Float32Array) instead of one
-    // setMatrixAt / setColorAt call per instance. Falls back to JS if the
-    // kernel is offline.
-    const goResult = goWasmBridge.generateFoliageInstances(densityMultiplier, 42);
-    const useGo = goResult !== null;
+    // ------------------------------------------------------------------
+    // Helper: build placement arrays in JS, then let Go convert them to
+    // InstancedMesh-ready matrices in one batch. Falls back to per-instance
+    // JS if the kernel is offline.
+    // ------------------------------------------------------------------
+    const buildInstances = (
+      maxCount: number,
+      xRange: number,
+      zRange: number,
+      exclusions: { cx: number; cz: number; r: number }[],
+      yMin: number,
+      yMax: number,
+      scaleMin: number,
+      scaleMax: number,
+      colorHue: number,
+      colorHueVar: number,
+      colorSat: number,
+      colorLightMin: number,
+      colorLightMax: number,
+      yawVar: number,
+      yOffset: number,
+      scaleYMin: number,
+      scaleYMax: number,
+    ): { positions: Float32Array; scales: Float32Array; rotations: Float32Array; colors: Float32Array; placed: number } => {
+      const positions = new Float32Array(maxCount * 3);
+      const scales = new Float32Array(maxCount * 3);
+      const rotations = new Float32Array(maxCount);
+      const colors = new Float32Array(maxCount * 3);
 
-    let placedTrees = useGo ? goResult.treeCount : 0;
-    let placedRocks = useGo ? goResult.rockCount : 0;
-    let placedGrass = useGo ? goResult.grassCount : 0;
+      let seed = 42;
+      const rand = () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 4294967296;
+      };
+
+      // HSL to RGB helper
+      const hue2rgb = (p: number, q: number, t: number) => {
+        if (t < 0) t += 1;
+        if (t > 1) t -= 1;
+        if (t < 1 / 6) return p + (q - p) * 6 * t;
+        if (t < 1 / 2) return q;
+        if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+        return p;
+      };
+
+      let placed = 0;
+      for (let i = 0; i < maxCount * 2 && placed < maxCount; i++) {
+        const tx = (rand() - 0.5) * xRange;
+        const tz = (rand() - 0.5) * zRange;
+
+        let excluded = false;
+        for (const e of exclusions) {
+          if (Math.hypot(tx - e.cx, tz - e.cz) < e.r) {
+            excluded = true;
+            break;
+          }
+        }
+        if (excluded) continue;
+
+        const ty = sampleTerrainHeight(tx, tz);
+        if (ty < yMin || ty > yMax) continue;
+
+        const scale = scaleMin + rand() * (scaleMax - scaleMin);
+        const sx = scale;
+        const sy = scale * (scaleYMin + rand() * (scaleYMax - scaleYMin));
+        const sz = scale;
+
+        positions[placed * 3] = tx;
+        positions[placed * 3 + 1] = ty + yOffset;
+        positions[placed * 3 + 2] = tz;
+        scales[placed * 3] = sx;
+        scales[placed * 3 + 1] = sy;
+        scales[placed * 3 + 2] = sz;
+        rotations[placed] = rand() * Math.PI * yawVar;
+
+        const h = colorHue + (rand() - 0.5) * colorHueVar;
+        const s = colorSat;
+        const l = colorLightMin + rand() * (colorLightMax - colorLightMin);
+        let r: number, g: number, b: number;
+        if (s === 0) {
+          r = g = b = l;
+        } else {
+          const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+          const p = 2 * l - q;
+          r = hue2rgb(p, q, h + 1 / 3);
+          g = hue2rgb(p, q, h);
+          b = hue2rgb(p, q, h - 1 / 3);
+        }
+        colors[placed * 3] = r;
+        colors[placed * 3 + 1] = g;
+        colors[placed * 3 + 2] = b;
+
+        placed++;
+      }
+
+      return { positions, scales, rotations, colors, placed };
+    };
+
+    const useGo = goWasmBridge.isActive;
 
     // ------------------------------------------------------------------
     // Trees (3 meshes per tree share one matrix + color)
     // ------------------------------------------------------------------
-    const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, placedTrees);
-    const crownInst = new THREE.InstancedMesh(pineCrownGeo, pineCrownMat, placedTrees);
-    const topInst = new THREE.InstancedMesh(pineTopGeo, pineCrownMat, placedTrees);
+    const treePlacement = buildInstances(
+      treeCount,
+      310, 310,
+      [{ cx: -22, cz: -18, r: 17 }, { cx: 48, cz: -36, r: 15 }, { cx: -48, cz: 42, r: 12 }],
+      WATER_LEVEL + 0.9,
+      23.0,
+      0.72, 1.47,
+      0.31, 0.07, 0.5, 0.3, 0.46,
+      2, // yawVar (full 2PI)
+      0, // yOffset
+      0.9, 1.15
+    );
+
+    const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treePlacement.placed);
+    const crownInst = new THREE.InstancedMesh(pineCrownGeo, pineCrownMat, treePlacement.placed);
+    const topInst = new THREE.InstancedMesh(pineTopGeo, pineCrownMat, treePlacement.placed);
     trunkInst.castShadow = true;
     crownInst.castShadow = true;
     crownInst.receiveShadow = true;
     topInst.castShadow = true;
 
     if (useGo) {
-      const m = goResult.treeMatrices as Float32Array;
-      trunkInst.instanceMatrix.array.set(m, 0);
-      trunkInst.instanceMatrix.needsUpdate = true;
-      crownInst.instanceMatrix.array.set(m, 0);
-      crownInst.instanceMatrix.needsUpdate = true;
-      topInst.instanceMatrix.array.set(m, 0);
-      topInst.instanceMatrix.needsUpdate = true;
+      const result = goWasmBridge.generateInstanceMatrices(
+        treePlacement.positions,
+        treePlacement.scales,
+        treePlacement.rotations,
+        treePlacement.colors
+      );
+      if (result) {
+        const m = result.matrices;
+        trunkInst.instanceMatrix.array.set(m, 0);
+        trunkInst.instanceMatrix.needsUpdate = true;
+        crownInst.instanceMatrix.array.set(m, 0);
+        crownInst.instanceMatrix.needsUpdate = true;
+        topInst.instanceMatrix.array.set(m, 0);
+        topInst.instanceMatrix.needsUpdate = true;
 
-      const c = goResult.treeColors as Float32Array;
-      // InstancedMesh doesn't create instanceColor until setColorAt is called,
-      // so create the buffer attribute directly from Go's Float32Array.
-      const treeColorBuf = new Float32Array(placedTrees * 3);
-      treeColorBuf.set(c, 0);
-      crownInst.instanceColor = new THREE.InstancedBufferAttribute(treeColorBuf, 3);
-      crownInst.instanceColor.needsUpdate = true;
-      const topColorBuf = new Float32Array(placedTrees * 3);
-      topColorBuf.set(c, 0);
-      topInst.instanceColor = new THREE.InstancedBufferAttribute(topColorBuf, 3);
-      topInst.instanceColor.needsUpdate = true;
-    } else {
-      const dummy = new THREE.Object3D();
-      const colorVariation = new THREE.Color();
-      let seed = 42;
-      const rand = () => {
-        seed = (seed * 1664525 + 1013904223) >>> 0;
-        return seed / 4294967296;
-      };
-
-      let placed = 0;
-      for (let i = 0; i < treeCount * 2 && placed < treeCount; i++) {
-        const tx = (rand() - 0.5) * 310;
-        const tz = (rand() - 0.5) * 310;
-
-        // Keep clear of sanctuary, lake center, and ruin plaza
-        if (Math.hypot(tx + 22, tz + 18) < 17) continue;
-        if (Math.hypot(tx - 48, tz + 36) < 15) continue;
-        if (Math.hypot(tx + 48, tz - 42) < 12) continue;
-
-        const ty = sampleTerrainHeight(tx, tz);
-        if (ty < WATER_LEVEL + 0.9 || ty > 23.0) continue;
-
-        const scale = 0.72 + rand() * 0.75;
-        dummy.position.set(tx, ty, tz);
-        dummy.rotation.set(0, rand() * Math.PI * 2, 0);
-        dummy.scale.set(scale, scale * (0.9 + rand() * 0.25), scale);
-        dummy.updateMatrix();
-
-        trunkInst.setMatrixAt(placedTrees, dummy.matrix);
-        crownInst.setMatrixAt(placedTrees, dummy.matrix);
-        topInst.setMatrixAt(placedTrees, dummy.matrix);
-
-        colorVariation.setHSL(0.31 + (rand() - 0.5) * 0.07, 0.5, 0.3 + rand() * 0.16);
-        crownInst.setColorAt(placedTrees, colorVariation);
-        topInst.setColorAt(placedTrees, colorVariation);
-
-        placedTrees++;
+        const c = result.colors;
+        crownInst.instanceColor = new THREE.InstancedBufferAttribute(
+          new Float32Array(c), 3
+        );
+        crownInst.instanceColor.needsUpdate = true;
+        topInst.instanceColor = new THREE.InstancedBufferAttribute(
+          new Float32Array(c), 3
+        );
+        topInst.instanceColor.needsUpdate = true;
       }
-
-      trunkInst.count = placedTrees;
-      crownInst.count = placedTrees;
-      topInst.count = placedTrees;
+    } else {
+      for (let i = 0; i < treePlacement.placed; i++) {
+        const m = new THREE.Matrix4().compose(
+          new THREE.Vector3(
+            treePlacement.positions[i * 3],
+            treePlacement.positions[i * 3 + 1],
+            treePlacement.positions[i * 3 + 2]
+          ),
+          new THREE.Quaternion().setFromEuler(
+            new THREE.Euler(0, treePlacement.rotations[i], 0)
+          ),
+          new THREE.Vector3(
+            treePlacement.scales[i * 3],
+            treePlacement.scales[i * 3 + 1],
+            treePlacement.scales[i * 3 + 2]
+          )
+        );
+        trunkInst.setMatrixAt(i, m);
+        crownInst.setMatrixAt(i, m);
+        topInst.setMatrixAt(i, m);
+      }
     }
 
+    trunkInst.count = treePlacement.placed;
+    crownInst.count = treePlacement.placed;
+    topInst.count = treePlacement.placed;
     foliageGroup.add(trunkInst, crownInst, topInst);
 
     // ------------------------------------------------------------------
     // Instanced Boulders
     // ------------------------------------------------------------------
-    const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, placedRocks);
+    const rockPlacement = buildInstances(
+      rockCount,
+      320, 320,
+      [{ cx: -22, cz: -18, r: 15 }],
+      WATER_LEVEL - 0.5,
+      Infinity,
+      0.5, 2.3,
+      0, 0, 1, 0, 0,
+      3, // yawVar (full rotation)
+      0.2, // yOffset
+      1, 1
+    );
+
+    const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, rockPlacement.placed);
     rockInst.castShadow = true;
     rockInst.receiveShadow = true;
 
     if (useGo) {
-      const m = goResult.rockMatrices as Float32Array;
-      rockInst.instanceMatrix.array.set(m, 0);
-      rockInst.instanceMatrix.needsUpdate = true;
-    } else {
-      const dummy = new THREE.Object3D();
-      let seed = 42;
-      const rand = () => {
-        seed = (seed * 1664525 + 1013904223) >>> 0;
-        return seed / 4294967296;
-      };
-
-      let placed = 0;
-      for (let i = 0; i < rockCount * 2 && placed < rockCount; i++) {
-        const rx = (rand() - 0.5) * 320;
-        const rz = (rand() - 0.5) * 320;
-        if (Math.hypot(rx + 22, rz + 18) < 15) continue;
-        const ry = sampleTerrainHeight(rx, rz);
-        if (ry < WATER_LEVEL - 0.5) continue;
-
-        dummy.position.set(rx, ry + 0.2, rz);
-        dummy.rotation.set(rand() * 3, rand() * 3, rand() * 3);
-        const sx = 0.5 + rand() * 1.8;
-        const sy = 0.4 + rand() * 1.1;
-        const sz = 0.5 + rand() * 1.8;
-        dummy.scale.set(sx, sy, sz);
-        dummy.updateMatrix();
-        rockInst.setMatrixAt(placedRocks, dummy.matrix);
-        placedRocks++;
+      const result = goWasmBridge.generateInstanceMatrices(
+        rockPlacement.positions,
+        rockPlacement.scales,
+        rockPlacement.rotations,
+        undefined
+      );
+      if (result) {
+        const m = result.matrices;
+        rockInst.instanceMatrix.array.set(m, 0);
+        rockInst.instanceMatrix.needsUpdate = true;
+      } else {
+        for (let i = 0; i < rockPlacement.placed; i++) {
+          const m = new THREE.Matrix4().compose(
+            new THREE.Vector3(
+              rockPlacement.positions[i * 3],
+              rockPlacement.positions[i * 3 + 1],
+              rockPlacement.positions[i * 3 + 2]
+            ),
+            new THREE.Quaternion().setFromEuler(
+              new THREE.Euler(0, rockPlacement.rotations[i], 0)
+            ),
+            new THREE.Vector3(
+              rockPlacement.scales[i * 3],
+              rockPlacement.scales[i * 3 + 1],
+              rockPlacement.scales[i * 3 + 2]
+            )
+          );
+          rockInst.setMatrixAt(i, m);
+        }
       }
-      rockInst.count = placedRocks;
+    } else {
+      for (let i = 0; i < rockPlacement.placed; i++) {
+        const m = new THREE.Matrix4().compose(
+          new THREE.Vector3(
+            rockPlacement.positions[i * 3],
+            rockPlacement.positions[i * 3 + 1],
+            rockPlacement.positions[i * 3 + 2]
+          ),
+          new THREE.Quaternion().setFromEuler(
+            new THREE.Euler(0, rockPlacement.rotations[i], 0)
+          ),
+          new THREE.Vector3(
+            rockPlacement.scales[i * 3],
+            rockPlacement.scales[i * 3 + 1],
+            rockPlacement.scales[i * 3 + 2]
+          )
+        );
+        rockInst.setMatrixAt(i, m);
+      }
     }
+    rockInst.count = rockPlacement.placed;
     foliageGroup.add(rockInst);
 
     // ------------------------------------------------------------------
     // Instanced Meadow Grass Blades
     // ------------------------------------------------------------------
-    const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, placedGrass);
+    const grassPlacement = buildInstances(
+      grassCount,
+      260, 260,
+      [{ cx: -22, cz: -18, r: 14.5 }, { cx: 48, cz: -36, r: 13 }],
+      WATER_LEVEL + 0.6,
+      16.5,
+      0.7, 1.6,
+      0.28, 0.09, 0.55, 0.36, 0.52,
+      1, // yawVar (full 2PI)
+      0,
+      1, 1
+    );
+
+    const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, grassPlacement.placed);
     grassInst.receiveShadow = true;
 
     if (useGo) {
-      const m = goResult.grassMatrices as Float32Array;
-      grassInst.instanceMatrix.array.set(m, 0);
-      grassInst.instanceMatrix.needsUpdate = true;
+      const result = goWasmBridge.generateInstanceMatrices(
+        grassPlacement.positions,
+        grassPlacement.scales,
+        grassPlacement.rotations,
+        grassPlacement.colors
+      );
+      if (result) {
+        const m = result.matrices;
+        grassInst.instanceMatrix.array.set(m, 0);
+        grassInst.instanceMatrix.needsUpdate = true;
 
-      const c = goResult.grassColors as Float32Array;
-      const grassColorBuf = new Float32Array(placedGrass * 3);
-      grassColorBuf.set(c, 0);
-      grassInst.instanceColor = new THREE.InstancedBufferAttribute(grassColorBuf, 3);
-      grassInst.instanceColor.needsUpdate = true;
-    } else {
-      const dummy = new THREE.Object3D();
-      const colorVariation = new THREE.Color();
-      let seed = 42;
-      const rand = () => {
-        seed = (seed * 1664525 + 1013904223) >>> 0;
-        return seed / 4294967296;
-      };
-
-      let placed = 0;
-      for (let i = 0; i < grassCount * 2 && placed < grassCount; i++) {
-        const gx = (rand() - 0.5) * 260;
-        const gz = (rand() - 0.5) * 260;
-        if (Math.hypot(gx + 22, gz + 18) < 14.5) continue;
-        if (Math.hypot(gx - 48, gz + 36) < 13.0) continue;
-        const gy = sampleTerrainHeight(gx, gz);
-        if (gy < WATER_LEVEL + 0.6 || gy > 16.5) continue;
-
-        dummy.position.set(gx, gy, gz);
-        dummy.rotation.set((rand() - 0.5) * 0.25, rand() * Math.PI * 2, (rand() - 0.5) * 0.25);
-        const gs = 0.7 + rand() * 0.9;
-        dummy.scale.set(gs, gs, gs);
-        dummy.updateMatrix();
-        grassInst.setMatrixAt(placedGrass, dummy.matrix);
-
-        colorVariation.setHSL(0.28 + (rand() - 0.5) * 0.09, 0.55, 0.36 + rand() * 0.16);
-        grassInst.setColorAt(placedGrass, colorVariation);
-        placedGrass++;
+        const c = result.colors;
+        grassInst.instanceColor = new THREE.InstancedBufferAttribute(
+          new Float32Array(c), 3
+        );
+        grassInst.instanceColor.needsUpdate = true;
       }
-      grassInst.count = placedGrass;
+    } else {
+      for (let i = 0; i < grassPlacement.placed; i++) {
+        const m = new THREE.Matrix4().compose(
+          new THREE.Vector3(
+            grassPlacement.positions[i * 3],
+            grassPlacement.positions[i * 3 + 1],
+            grassPlacement.positions[i * 3 + 2]
+          ),
+          new THREE.Quaternion().setFromEuler(
+            new THREE.Euler(0, grassPlacement.rotations[i], 0)
+          ),
+          new THREE.Vector3(
+            grassPlacement.scales[i * 3],
+            grassPlacement.scales[i * 3 + 1],
+            grassPlacement.scales[i * 3 + 2]
+          )
+        );
+        grassInst.setMatrixAt(i, m);
+      }
     }
+    grassInst.count = grassPlacement.placed;
     foliageGroup.add(grassInst);
 
-    activeInstanceCount = placedTrees * 3 + placedRocks + placedGrass;
+    activeInstanceCount =
+      treePlacement.placed * 3 + rockPlacement.placed + grassPlacement.placed;
     return activeInstanceCount;
   };
 
