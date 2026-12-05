@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { PBRTextureSet } from './pbrGenerator';
 import { sampleTerrainHeight, WATER_LEVEL, WORLD_LANDMARKS } from './worldTerrain';
+import { goWasmBridge } from './wasmKernel';
 
 export interface OnlineAssetEntry {
   id: string;
@@ -752,107 +753,182 @@ function updateGodRays(
     const rockCount = Math.floor(420 * densityMultiplier);
     const grassCount = Math.floor(4200 * densityMultiplier);
 
-    const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
-    const crownInst = new THREE.InstancedMesh(pineCrownGeo, pineCrownMat, treeCount);
-    const topInst = new THREE.InstancedMesh(pineTopGeo, pineCrownMat, treeCount);
+    // Try Go WASM batch generation first: one boundary crossing per
+    // InstancedMesh type (matrices + colors as Float32Array) instead of one
+    // setMatrixAt / setColorAt call per instance. Falls back to JS if the
+    // kernel is offline.
+    const goResult = goWasmBridge.generateFoliageInstances(densityMultiplier, 42);
+    const useGo = goResult !== null;
+
+    let placedTrees = useGo ? goResult.treeCount : 0;
+    let placedRocks = useGo ? goResult.rockCount : 0;
+    let placedGrass = useGo ? goResult.grassCount : 0;
+
+    // ------------------------------------------------------------------
+    // Trees (3 meshes per tree share one matrix + color)
+    // ------------------------------------------------------------------
+    const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, placedTrees);
+    const crownInst = new THREE.InstancedMesh(pineCrownGeo, pineCrownMat, placedTrees);
+    const topInst = new THREE.InstancedMesh(pineTopGeo, pineCrownMat, placedTrees);
     trunkInst.castShadow = true;
     crownInst.castShadow = true;
     crownInst.receiveShadow = true;
     topInst.castShadow = true;
 
-    const dummy = new THREE.Object3D();
-    const colorVariation = new THREE.Color();
+    if (useGo) {
+      const m = goResult.treeMatrices as Float32Array;
+      trunkInst.instanceMatrix.array.set(m, 0);
+      trunkInst.instanceMatrix.needsUpdate = true;
+      crownInst.instanceMatrix.array.set(m, 0);
+      crownInst.instanceMatrix.needsUpdate = true;
+      topInst.instanceMatrix.array.set(m, 0);
+      topInst.instanceMatrix.needsUpdate = true;
 
-    let placedTrees = 0;
-    let seed = 42;
-    const rand = () => {
-      seed = (seed * 1664525 + 1013904223) >>> 0;
-      return seed / 4294967296;
-    };
+      const c = goResult.treeColors as Float32Array;
+      // InstancedMesh doesn't create instanceColor until setColorAt is called,
+      // so create the buffer attribute directly from Go's Float32Array.
+      const treeColorBuf = new Float32Array(placedTrees * 3);
+      treeColorBuf.set(c, 0);
+      crownInst.instanceColor = new THREE.InstancedBufferAttribute(treeColorBuf, 3);
+      crownInst.instanceColor.needsUpdate = true;
+      const topColorBuf = new Float32Array(placedTrees * 3);
+      topColorBuf.set(c, 0);
+      topInst.instanceColor = new THREE.InstancedBufferAttribute(topColorBuf, 3);
+      topInst.instanceColor.needsUpdate = true;
+    } else {
+      const dummy = new THREE.Object3D();
+      const colorVariation = new THREE.Color();
+      let seed = 42;
+      const rand = () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 4294967296;
+      };
 
-    for (let i = 0; i < treeCount * 2 && placedTrees < treeCount; i++) {
-      const tx = (rand() - 0.5) * 310;
-      const tz = (rand() - 0.5) * 310;
+      let placed = 0;
+      for (let i = 0; i < treeCount * 2 && placed < treeCount; i++) {
+        const tx = (rand() - 0.5) * 310;
+        const tz = (rand() - 0.5) * 310;
 
-      // Keep clear of sanctuary, lake center, and ruin plaza
-      if (Math.hypot(tx + 22, tz + 18) < 17) continue;
-      if (Math.hypot(tx - 48, tz + 36) < 15) continue;
-      if (Math.hypot(tx + 48, tz - 42) < 12) continue;
+        // Keep clear of sanctuary, lake center, and ruin plaza
+        if (Math.hypot(tx + 22, tz + 18) < 17) continue;
+        if (Math.hypot(tx - 48, tz + 36) < 15) continue;
+        if (Math.hypot(tx + 48, tz - 42) < 12) continue;
 
-      const ty = sampleTerrainHeight(tx, tz);
-      if (ty < WATER_LEVEL + 0.9 || ty > 23.0) continue;
+        const ty = sampleTerrainHeight(tx, tz);
+        if (ty < WATER_LEVEL + 0.9 || ty > 23.0) continue;
 
-      const scale = 0.72 + rand() * 0.75;
-      dummy.position.set(tx, ty, tz);
-      dummy.rotation.set(0, rand() * Math.PI * 2, 0);
-      dummy.scale.set(scale, scale * (0.9 + rand() * 0.25), scale);
-      dummy.updateMatrix();
+        const scale = 0.72 + rand() * 0.75;
+        dummy.position.set(tx, ty, tz);
+        dummy.rotation.set(0, rand() * Math.PI * 2, 0);
+        dummy.scale.set(scale, scale * (0.9 + rand() * 0.25), scale);
+        dummy.updateMatrix();
 
-      trunkInst.setMatrixAt(placedTrees, dummy.matrix);
-      crownInst.setMatrixAt(placedTrees, dummy.matrix);
-      topInst.setMatrixAt(placedTrees, dummy.matrix);
+        trunkInst.setMatrixAt(placedTrees, dummy.matrix);
+        crownInst.setMatrixAt(placedTrees, dummy.matrix);
+        topInst.setMatrixAt(placedTrees, dummy.matrix);
 
-      colorVariation.setHSL(0.31 + (rand() - 0.5) * 0.07, 0.5, 0.3 + rand() * 0.16);
-      crownInst.setColorAt(placedTrees, colorVariation);
-      topInst.setColorAt(placedTrees, colorVariation);
+        colorVariation.setHSL(0.31 + (rand() - 0.5) * 0.07, 0.5, 0.3 + rand() * 0.16);
+        crownInst.setColorAt(placedTrees, colorVariation);
+        topInst.setColorAt(placedTrees, colorVariation);
 
-      placedTrees++;
+        placedTrees++;
+      }
+
+      trunkInst.count = placedTrees;
+      crownInst.count = placedTrees;
+      topInst.count = placedTrees;
     }
 
-    trunkInst.count = placedTrees;
-    crownInst.count = placedTrees;
-    topInst.count = placedTrees;
     foliageGroup.add(trunkInst, crownInst, topInst);
 
+    // ------------------------------------------------------------------
     // Instanced Boulders
-    const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
+    // ------------------------------------------------------------------
+    const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, placedRocks);
     rockInst.castShadow = true;
     rockInst.receiveShadow = true;
-    let placedRocks = 0;
-    for (let i = 0; i < rockCount * 2 && placedRocks < rockCount; i++) {
-      const rx = (rand() - 0.5) * 320;
-      const rz = (rand() - 0.5) * 320;
-      if (Math.hypot(rx + 22, rz + 18) < 15) continue;
-      const ry = sampleTerrainHeight(rx, rz);
-      if (ry < WATER_LEVEL - 0.5) continue;
 
-      dummy.position.set(rx, ry + 0.2, rz);
-      dummy.rotation.set(rand() * 3, rand() * 3, rand() * 3);
-      const sx = 0.5 + rand() * 1.8;
-      const sy = 0.4 + rand() * 1.1;
-      const sz = 0.5 + rand() * 1.8;
-      dummy.scale.set(sx, sy, sz);
-      dummy.updateMatrix();
-      rockInst.setMatrixAt(placedRocks, dummy.matrix);
-      placedRocks++;
+    if (useGo) {
+      const m = goResult.rockMatrices as Float32Array;
+      rockInst.instanceMatrix.array.set(m, 0);
+      rockInst.instanceMatrix.needsUpdate = true;
+    } else {
+      const dummy = new THREE.Object3D();
+      let seed = 42;
+      const rand = () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 4294967296;
+      };
+
+      let placed = 0;
+      for (let i = 0; i < rockCount * 2 && placed < rockCount; i++) {
+        const rx = (rand() - 0.5) * 320;
+        const rz = (rand() - 0.5) * 320;
+        if (Math.hypot(rx + 22, rz + 18) < 15) continue;
+        const ry = sampleTerrainHeight(rx, rz);
+        if (ry < WATER_LEVEL - 0.5) continue;
+
+        dummy.position.set(rx, ry + 0.2, rz);
+        dummy.rotation.set(rand() * 3, rand() * 3, rand() * 3);
+        const sx = 0.5 + rand() * 1.8;
+        const sy = 0.4 + rand() * 1.1;
+        const sz = 0.5 + rand() * 1.8;
+        dummy.scale.set(sx, sy, sz);
+        dummy.updateMatrix();
+        rockInst.setMatrixAt(placedRocks, dummy.matrix);
+        placedRocks++;
+      }
+      rockInst.count = placedRocks;
     }
-    rockInst.count = placedRocks;
     foliageGroup.add(rockInst);
 
+    // ------------------------------------------------------------------
     // Instanced Meadow Grass Blades
-    const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, grassCount);
+    // ------------------------------------------------------------------
+    const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, placedGrass);
     grassInst.receiveShadow = true;
-    let placedGrass = 0;
-    for (let i = 0; i < grassCount * 2 && placedGrass < grassCount; i++) {
-      const gx = (rand() - 0.5) * 260;
-      const gz = (rand() - 0.5) * 260;
-      if (Math.hypot(gx + 22, gz + 18) < 14.5) continue;
-      if (Math.hypot(gx - 48, gz + 36) < 13.0) continue;
-      const gy = sampleTerrainHeight(gx, gz);
-      if (gy < WATER_LEVEL + 0.6 || gy > 16.5) continue;
 
-      dummy.position.set(gx, gy, gz);
-      dummy.rotation.set((rand() - 0.5) * 0.25, rand() * Math.PI * 2, (rand() - 0.5) * 0.25);
-      const gs = 0.7 + rand() * 0.9;
-      dummy.scale.set(gs, gs, gs);
-      dummy.updateMatrix();
-      grassInst.setMatrixAt(placedGrass, dummy.matrix);
+    if (useGo) {
+      const m = goResult.grassMatrices as Float32Array;
+      grassInst.instanceMatrix.array.set(m, 0);
+      grassInst.instanceMatrix.needsUpdate = true;
 
-      colorVariation.setHSL(0.28 + (rand() - 0.5) * 0.09, 0.55, 0.36 + rand() * 0.16);
-      grassInst.setColorAt(placedGrass, colorVariation);
-      placedGrass++;
+      const c = goResult.grassColors as Float32Array;
+      const grassColorBuf = new Float32Array(placedGrass * 3);
+      grassColorBuf.set(c, 0);
+      grassInst.instanceColor = new THREE.InstancedBufferAttribute(grassColorBuf, 3);
+      grassInst.instanceColor.needsUpdate = true;
+    } else {
+      const dummy = new THREE.Object3D();
+      const colorVariation = new THREE.Color();
+      let seed = 42;
+      const rand = () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 4294967296;
+      };
+
+      let placed = 0;
+      for (let i = 0; i < grassCount * 2 && placed < grassCount; i++) {
+        const gx = (rand() - 0.5) * 260;
+        const gz = (rand() - 0.5) * 260;
+        if (Math.hypot(gx + 22, gz + 18) < 14.5) continue;
+        if (Math.hypot(gx - 48, gz + 36) < 13.0) continue;
+        const gy = sampleTerrainHeight(gx, gz);
+        if (gy < WATER_LEVEL + 0.6 || gy > 16.5) continue;
+
+        dummy.position.set(gx, gy, gz);
+        dummy.rotation.set((rand() - 0.5) * 0.25, rand() * Math.PI * 2, (rand() - 0.5) * 0.25);
+        const gs = 0.7 + rand() * 0.9;
+        dummy.scale.set(gs, gs, gs);
+        dummy.updateMatrix();
+        grassInst.setMatrixAt(placedGrass, dummy.matrix);
+
+        colorVariation.setHSL(0.28 + (rand() - 0.5) * 0.09, 0.55, 0.36 + rand() * 0.16);
+        grassInst.setColorAt(placedGrass, colorVariation);
+        placedGrass++;
+      }
+      grassInst.count = placedGrass;
     }
-    grassInst.count = placedGrass;
     foliageGroup.add(grassInst);
 
     activeInstanceCount = placedTrees * 3 + placedRocks + placedGrass;

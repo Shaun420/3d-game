@@ -66,6 +66,13 @@ scripts/                     headless verification tooling (playwright)
   `GOOS=js GOARCH=wasm go build -ldflags "-s -w" -o src/engine/aetheria.wasm .`
 - **The Go WASM runs in the browser.** Headless Chromium reports
   `goReady: true`, `goVersion: go1.22.4`.
+- **Go WASM batch foliage generation** (`go/main.go` `jsGenerateFoliageInstances`):
+  Instance matrices/colors for ~5,000 trees/rocks/grass blades are generated in Go
+  as Float32Arrays and transferred to JS in **one boundary crossing per InstancedMesh
+  type** instead of one `setMatrixAt`/`setColorAt` call per instance. JS copies the
+  typed arrays directly into `InstancedMesh.instanceMatrix` / `instanceColor` buffers.
+  Falls back to per-instance JS generation if the kernel is offline. Verified parity:
+  identical placement, scale, and color as the JS-only path.
 - **Terrain parity Go ↔ JS**: max diff `7.1e-15` over 300 random points. The two
   implementations are byte-identical in constants; the app re-checks this on
   every load and displays the measured number in the HUD/inspector.

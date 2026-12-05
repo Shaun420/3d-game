@@ -194,6 +194,44 @@ let two docks be open at once on compact screens.
 
 ---
 
+## 10. Go WASM batch operations (CPU offload)
+
+Expensive per-instance CPU work should be done in Go WASM as **batched Float32Array
+generation**, not as per-instance JS↔WASM calls. The JS↔WASM boundary is the
+expensive part — amortize it by transferring whole arrays, not individual values.
+
+### Pattern
+
+1. **Go side** (`go/main.go`): Export a `js.FuncOf` that takes configuration
+   (density, seed, etc.) and returns a JS object whose values are `Float32Array`s
+   (matrices, colors, etc.). Use `js.Global().Get("Float32Array").New(len)` to
+   create arrays and `arr.SetIndex(i, v)` to fill them.
+
+2. **JS bridge** (`src/engine/wasmKernel.ts`): Add a `GoGlobals` entry and a
+   `GoWasmBridge` method that calls the Go export and returns typed arrays.
+
+3. **JS consumer** (`src/engine/worldObjects.ts`): Call the bridge, then copy the
+   returned `Float32Array`s directly into `InstancedMesh.instanceMatrix.array` and
+   `instanceColor` (create `InstancedBufferAttribute` if null) with `.set()`.
+
+4. **Fallback**: Always keep a JS-only implementation for when the kernel is
+   offline. Output must be identical between Go and JS paths.
+
+### Rules
+
+- **Batch, don't stream**: One `Float32Array` per `InstancedMesh` type, not one
+  `setMatrixAt` call per instance.
+- **Same LCG**: Go's `uint32` wrapping (`seed = seed*1664525 + 1013904223`) matches
+  JS `>>> 0`. Use identical constants (water level, exclusion radii, height ranges)
+  so Go and JS produce byte-identical output.
+- **Column-major matrices**: Three.js `InstancedMesh.instanceMatrix` uses
+  column-major `Float32Array[16]` per instance. Compute `T * R * S` in Go and lay
+  out elements column-major.
+- **No per-instance JS work in the hot path**: Random number generation, terrain
+  sampling, exclusion-zone checks, and matrix construction all happen in Go.
+
+---
+
 ## 10. Time-of-day performance pattern
 
 Changing `timeOfDay` (slider drag, orbit cycle, preset) touches two tiers of

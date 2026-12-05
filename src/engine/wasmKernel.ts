@@ -48,6 +48,7 @@ type GoGlobals = {
   goSpatialBiomeHash?: (x: number, z: number) => number;
   goGetRuntimeStats?: (instances: number) => Record<string, number | string>;
   goEngineInfo?: () => Record<string, number | string>;
+  goGenerateFoliageInstances?: (density: number, seed: number) => Record<string, Float32Array | number>;
   Go?: new () => {
     importObject: WebAssembly.Imports;
     run(instance: WebAssembly.Instance): Promise<void>;
@@ -233,6 +234,39 @@ class GoWasmBridge {
       return Math.abs(g.goSpatialBiomeHash(Math.floor(x), Math.floor(z)));
     }
     return Math.abs((Math.floor(x) * 73856093) ^ (Math.floor(z) * 19349663));
+  }
+
+  /**
+   * Batch-generates all foliage instance matrices/colors in Go WASM.
+   * Returns typed arrays (Float32Array) that JS copies directly into
+   * InstancedMesh buffers — one boundary crossing per InstancedMesh type
+   * instead of one setMatrixAt call per instance.
+   */
+  generateFoliageInstances(densityMultiplier: number, seed: number): {
+    treeMatrices: Float32Array;
+    treeColors: Float32Array;
+    treeCount: number;
+    rockMatrices: Float32Array;
+    rockCount: number;
+    grassMatrices: Float32Array;
+    grassColors: Float32Array;
+    grassCount: number;
+  } | null {
+    const g = globalThis as GoGlobals;
+    if (!this.active || typeof g.goGenerateFoliageInstances !== 'function') {
+      return null;
+    }
+    const result = g.goGenerateFoliageInstances(densityMultiplier, seed);
+    return {
+      treeMatrices: result.treeMatrices as Float32Array,
+      treeColors: result.treeColors as Float32Array,
+      treeCount: result.treeCount as number,
+      rockMatrices: result.rockMatrices as Float32Array,
+      rockCount: result.rockCount as number,
+      grassMatrices: result.grassMatrices as Float32Array,
+      grassColors: result.grassColors as Float32Array,
+      grassCount: result.grassCount as number,
+    };
   }
 
   /** Real Go runtime statistics. Never synthesised. */
