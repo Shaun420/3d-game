@@ -721,9 +721,10 @@ export function populateOpenWorld(
   // White base colour: per-instance colours below carry the hue. A dark base
   // colour multiplied by a dark instance colour rendered the trees black.
   const pineCrownMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
+    color: 0xffffff, // per-instance colours below carry the hue
     roughness: 0.82,
     metalness: 0.0,
+    vertexColors: true,
   });
 
   const pineTopGeo = new THREE.ConeGeometry(1.25, 3.6, 8);
@@ -743,6 +744,7 @@ export function populateOpenWorld(
     color: 0xffffff, // per-instance colour carries the blade hue
     roughness: 0.75,
     metalness: 0.0,
+    vertexColors: true,
   });
 
   let activeInstanceCount = 0;
@@ -925,6 +927,21 @@ export function populateOpenWorld(
         crownInst.setMatrixAt(i, m);
         topInst.setMatrixAt(i, m);
       }
+      trunkInst.instanceMatrix.needsUpdate = true;
+      crownInst.instanceMatrix.needsUpdate = true;
+      topInst.instanceMatrix.needsUpdate = true;
+      const colorVariation = new THREE.Color();
+      for (let i = 0; i < treePlacement.placed; i++) {
+        colorVariation.setHSL(
+          treePlacement.colors[i * 3],
+          treePlacement.colors[i * 3 + 1],
+          treePlacement.colors[i * 3 + 2]
+        );
+        crownInst.setColorAt(i, colorVariation);
+        topInst.setColorAt(i, colorVariation);
+      }
+      crownInst.instanceColor!.needsUpdate = true;
+      topInst.instanceColor!.needsUpdate = true;
     }
 
     trunkInst.count = treePlacement.placed;
@@ -1002,6 +1019,7 @@ export function populateOpenWorld(
         );
         rockInst.setMatrixAt(i, m);
       }
+      rockInst.instanceMatrix.needsUpdate = true;
     }
     rockInst.count = rockPlacement.placed;
     foliageGroup.add(rockInst);
@@ -1062,6 +1080,17 @@ export function populateOpenWorld(
         );
         grassInst.setMatrixAt(i, m);
       }
+      grassInst.instanceMatrix.needsUpdate = true;
+      const colorVariation = new THREE.Color();
+      for (let i = 0; i < grassPlacement.placed; i++) {
+        colorVariation.setHSL(
+          grassPlacement.colors[i * 3],
+          grassPlacement.colors[i * 3 + 1],
+          grassPlacement.colors[i * 3 + 2]
+        );
+        grassInst.setColorAt(i, colorVariation);
+      }
+      grassInst.instanceColor!.needsUpdate = true;
     }
     grassInst.count = grassPlacement.placed;
     foliageGroup.add(grassInst);
